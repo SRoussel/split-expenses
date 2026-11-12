@@ -119,16 +119,50 @@ class CsvBalanceTest(unittest.TestCase):
         self.assertEqual(
             sorted(balances_from_csv(HOLDINGS, "Portfolio_Positions.csv", "2026-11-09"), key=lambda b: b["ref"]),
             [
-                {"ref": "5566", "kind": "investment", "date": "2026-11-08", "cents": 200000},
-                {"ref": "7788", "kind": "investment", "date": "2026-11-08", "cents": 1250050},
+                {
+                    "ref": "5566",
+                    "kind": "investment",
+                    "date": "2026-11-08",
+                    "cents": 200000,
+                    "lines": [{"symbol": "FXAIX", "name": "Fidelity 500 Index", "cents": 200000}],
+                },
+                {
+                    "ref": "7788",
+                    "kind": "investment",
+                    "date": "2026-11-08",
+                    "cents": 1250050,
+                    "lines": [
+                        {"symbol": "VTSAX", "name": "Vanguard Total Stock Market Index", "cents": 1200000},
+                        {"symbol": "SPAXX", "name": "Money Market", "cents": 50050},
+                    ],
+                },
             ],
             "a fund named Total isn't the total row; the date comes from 'Date downloaded'",
+        )
+
+    def test_holdings_lines_only_when_they_add_up(self):
+        odd = ONE_ACCOUNT.replace('Total,,,,"4,000.00"', 'Total,,,,"4,100.00"')
+        self.assertNotIn("lines", balances_from_csv(odd, "ira-9012.csv", "2026-11-09")[0])
+        values_only = "Market Value\n100.00\n"
+        self.assertEqual(
+            balances_from_csv(values_only, "ira-9012.csv", "2026-11-09")[0]["cents"], 10000, "no names: just the total"
         )
 
     def test_holdings_total_row_and_file_name(self):
         self.assertEqual(
             balances_from_csv(ONE_ACCOUNT, "ira-9012.csv", "2026-11-09"),
-            [{"ref": "9012", "kind": "investment", "date": "2026-11-09", "cents": 400000}],
+            [
+                {
+                    "ref": "9012",
+                    "kind": "investment",
+                    "date": "2026-11-09",
+                    "cents": 400000,
+                    "lines": [
+                        {"symbol": "VTI", "name": "Total Stock Market ETF", "cents": 250000},
+                        {"symbol": "BND", "name": "Total Bond Market ETF", "cents": 150000},
+                    ],
+                }
+            ],
             "the Total row is used, not added on top; no date in the file means the day it was saved",
         )
         self.assertIn("last four digits", balances_from_csv(ONE_ACCOUNT, "positions.csv", "2026-11-09"))

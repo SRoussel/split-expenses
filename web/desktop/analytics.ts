@@ -567,6 +567,8 @@ export interface FoundBalance {
   cents: number;
   person: string;
   file: string;
+  /** A holdings download's funds, when it names them (they add up to `cents`). */
+  lines?: { symbol: string | null; name: string; cents: number }[];
 }
 export interface Worth {
   accounts: Account[];
@@ -592,6 +594,8 @@ export type AssetClass = (typeof ASSET_CLASSES)[number];
 export interface Fund extends Record<AssetClass, number> {
   id: string;
   name: string;
+  /** Matches it to the lines of a holdings download. */
+  ticker: string | null;
   /** When its mix last changed. */
   updated: string;
 }
@@ -624,27 +628,80 @@ export function allocation(worth: Worth, owner: string | null = null) {
     .map((a) => {
       const last = pointsFor(a, worth).at(-1);
       const balance = Math.max(0, last?.cents ?? 0);
-      const held = h.accounts[a.id];
-      const heldCents = held ? held.lines.reduce((n, l) => n + l.cents, 0) : 0;
+      const held = holdingsOf(a, worth, h, funds);
       const mix = emptyMix();
-      if (held && heldCents > 0) {
+      if (held && held.cents > 0) {
         for (const l of held.lines) {
-          const f = funds.get(l.fund);
-          if (!f) continue;
-          for (const c of ASSET_CLASSES) mix[c] += (balance * l.cents * f[c]) / heldCents / 100;
+          const share = (balance * l.cents) / held.cents;
+          if (l.fund) for (const c of ASSET_CLASSES) mix[c] += (share * l.fund[c]) / 100;
+          else mix.unknown += share;
         }
       } else mix.unknown = balance;
-      return {
-        account: a,
-        balance,
-        balanceDate: last?.date ?? null,
-        held: held ? { ...held, cents: heldCents } : null,
-        mix,
-      };
+      return { account: a, balance, balanceDate: last?.date ?? null, held, mix };
     });
   const total = emptyMix();
   for (const a of accounts) for (const k of Object.keys(total) as (keyof Mix)[]) total[k] += a.mix[k];
   return { accounts, total };
+}
+
+export interface HeldLine {
+  /** The fund it is, or null for a download line that matches no fund yet. */
+  fund: Fund | null;
+  name: string;
+  symbol: string | null;
+  cents: number;
+}
+export interface Held {
+  source: "typed" | "download";
+  date: string;
+  /** The download it came from. */
+  file?: string;
+  cents: number;
+  lines: HeldLine[];
+}
+
+/**
+ * A download line's fund: by ticker, then by the same name, then a fund with no ticker whose
+ * name has the symbol in it as a word, like "Total US stock (VTI)".
+ */
+export function matchFund(line: { symbol: string | null; name: string }, funds: Fund[]): Fund | null {
+  const sym = line.symbol?.toUpperCase();
+  const word = sym ? new RegExp(`(^|[^A-Z0-9])${sym.replace(/[.-]/g, "\\$&")}([^A-Z0-9]|$)`) : null;
+  return (
+    (sym && funds.find((f) => f.ticker?.toUpperCase() === sym)) ||
+    funds.find((f) => f.name.trim().toLowerCase() === line.name.trim().toLowerCase()) ||
+    (word && funds.find((f) => !f.ticker && word.test(f.name.toUpperCase()))) ||
+    null
+  );
+}
+
+/**
+ * What an account holds: the latest holdings download for it (matched by its last four digits,
+ * like its balances), unless what's typed in is as new or newer.
+ */
+export function holdingsOf(
+  a: Account,
+  worth: Worth,
+  h: Holdings,
+  funds = new Map(h.funds.map((f) => [f.id, f])),
+): Held | null {
+  const typed = h.accounts[a.id];
+  const download = a.match
+    ? worth.found
+        .filter((f) => f.ref === a.match && f.lines?.length && (a.owner === "joint" || f.person === a.owner))
+        .sort((x, y) => x.date.localeCompare(y.date))
+        .at(-1)
+    : undefined;
+  if (download && (!typed || download.date > typed.date)) {
+    const lines = download.lines!.map((l) => ({ ...l, fund: matchFund(l, h.funds) }));
+    return { source: "download", date: download.date, file: download.file, cents: download.cents, lines };
+  }
+  if (!typed) return null;
+  const lines = typed.lines.map((l) => {
+    const f = funds.get(l.fund) ?? null;
+    return { fund: f, name: f?.name ?? "?", symbol: f?.ticker ?? null, cents: l.cents };
+  });
+  return { source: "typed", date: typed.date, cents: lines.reduce((n, l) => n + l.cents, 0), lines };
 }
 
 export const mixTotal = (m: Mix) => m.us + m.intl + m.bonds + m.cash + m.unknown;
@@ -686,12 +743,19 @@ export function towardTarget(m: Mix, target: { stocks: number; intl: number }) {
 }
 
 /** Funds already held that are mostly in a bucket (80% or more), most held first. */
-export function fundsFor(bucket: Bucket, h: Holdings): Fund[] {
-  const held = new Map<string, number>();
-  for (const a of Object.values(h.accounts))
-    for (const l of a.lines) held.set(l.fund, (held.get(l.fund) ?? 0) + l.cents);
+export function fundsFor(bucket: Bucket, held: (Held | null)[]): Fund[] {
+  const cents = new Map<string, { fund: Fund; cents: number }>();
+  for (const hd of held)
+    for (const l of hd?.lines ?? []) {
+      if (!l.fund) continue;
+      const seen = cents.get(l.fund.id);
+      cents.set(l.fund.id, { fund: l.fund, cents: (seen?.cents ?? 0) + l.cents });
+    }
   const part = (f: Fund) => (bucket === "safe" ? f.bonds + f.cash : f[bucket]);
-  return h.funds.filter((f) => held.has(f.id) && part(f) >= 80).sort((a, b) => held.get(b.id)! - held.get(a.id)!);
+  return [...cents.values()]
+    .filter((x) => part(x.fund) >= 80)
+    .sort((a, b) => b.cents - a.cents)
+    .map((x) => x.fund);
 }
 export interface Point extends Balance {
   from: "typed" | "statement";

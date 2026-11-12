@@ -2,7 +2,7 @@
 // stocks, bonds and cash, from the dollars typed in for each fund. Against a target, it says
 // what new money would even it out without selling. Nothing is looked up online.
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import {
   allocation,
   ASSET_CLASSES,
@@ -14,6 +14,7 @@ import {
   type AssetClass,
   type Bucket,
   type Fund,
+  type Held,
   type Holdings as HoldingsDoc,
   type Mix,
   type Worth,
@@ -53,7 +54,7 @@ export default function Holdings({
   const h = worth.holdings ?? EMPTY;
   const { accounts, total } = useMemo(() => allocation(worth, owner), [worth, owner]);
   const [editing, setEditing] = useState<Account | null>(null);
-  const [fundsOpen, setFundsOpen] = useState(false);
+  const [fundsOpen, setFundsOpen] = useState<{ symbol: string | null; name: string }[] | null>(null);
   if (!accounts.length) return null;
 
   const all = mixTotal(total);
@@ -64,6 +65,14 @@ export default function Holdings({
   if (!owner && owners.length > 1) {
     for (const o of owners) rows.push({ label: who(o), mix: allocation(worth, o).total });
   }
+  // Funds in downloads with no split yet, once each (by ticker, or name).
+  const unmatched = [
+    ...new Map(
+      accounts
+        .flatMap((a) => (a.held?.source === "download" ? a.held.lines.filter((l) => !l.fund) : []))
+        .map((l) => [l.symbol ?? l.name.toLowerCase(), { symbol: l.symbol, name: l.name }]),
+    ).values(),
+  ];
   const hasRetirement = accounts.some((a) => worth.types[a.account.type]?.group === "retirement");
 
   return (
@@ -72,7 +81,7 @@ export default function Holdings({
         <h2>What you own</h2>
         <span className="muted">investment and retirement accounts, by what their funds hold</span>
         <span className="grow" />
-        <button className="link" onClick={() => setFundsOpen(true)}>
+        <button className="link" onClick={() => setFundsOpen([])}>
           Funds ({h.funds.length})
         </button>
       </div>
@@ -86,9 +95,19 @@ export default function Holdings({
         )}
       </p>
 
+      {unmatched.length > 0 && (
+        <p className="notice">
+          Your downloads have {unmatched.length === 1 ? "a fund" : `${unmatched.length} funds`} with no split yet (
+          {unmatched.map((u) => u.symbol ?? u.name).join(", ")}), counted as not entered.{" "}
+          <button className="link" onClick={() => setFundsOpen(unmatched)}>
+            Add {unmatched.length === 1 ? "it" : "them"}
+          </button>
+        </p>
+      )}
+
       <MixBars rows={rows} />
 
-      <Target doc={h} total={total} hasRetirement={hasRetirement} onSave={onSave} />
+      <Target doc={h} total={total} held={accounts.map((a) => a.held)} hasRetirement={hasRetirement} onSave={onSave} />
 
       <table className="grid-table">
         <thead>
@@ -111,12 +130,19 @@ export default function Holdings({
               <td>
                 {held ? (
                   <>
-                    {held.lines
-                      .map(
-                        (l) => `${h.funds.find((f) => f.id === l.fund)?.name ?? "?"} ${percent(l.cents / held.cents)}`,
-                      )
-                      .join(" · ")}
-                    <span className="cell-sub">as of {longDay(held.date)}</span>
+                    {held.lines.map((l, i) => (
+                      <Fragment key={i}>
+                        {i > 0 && " · "}
+                        <span className={l.fund ? undefined : "unmatched"}>
+                          {l.fund?.name ?? l.symbol ?? l.name} {percent(held.cents ? l.cents / held.cents : 0)}
+                        </span>
+                      </Fragment>
+                    ))}
+                    <span className="cell-sub">
+                      {held.source === "download"
+                        ? `from ${held.file?.split("/").at(-1)}, ${longDay(held.date)}`
+                        : `typed in, as of ${longDay(held.date)}`}
+                    </span>
                   </>
                 ) : (
                   <span className="muted">not entered</span>
@@ -140,12 +166,12 @@ export default function Holdings({
           onSave={onSave}
           onFunds={() => {
             setEditing(null);
-            setFundsOpen(true);
+            setFundsOpen([]);
           }}
           onClose={() => setEditing(null)}
         />
       )}
-      {fundsOpen && <FundsDialog doc={h} onSave={onSave} onClose={() => setFundsOpen(false)} />}
+      {fundsOpen && <FundsDialog doc={h} prefill={fundsOpen} onSave={onSave} onClose={() => setFundsOpen(null)} />}
     </section>
   );
 }
@@ -203,11 +229,13 @@ function MixBars({ rows }: { rows: { label: string; mix: Mix }[] }) {
 function Target({
   doc,
   total,
+  held,
   hasRetirement,
   onSave,
 }: {
   doc: HoldingsDoc;
   total: Mix;
+  held: (Held | null)[];
   hasRetirement: boolean;
   onSave: (h: HoldingsDoc) => Promise<void>;
 }) {
@@ -239,7 +267,7 @@ function Target({
   const onTarget = t && BUCKETS.every((b) => Math.abs(t.share[b] - t.want[b]) < CLOSE_ENOUGH);
   const into = t?.newMoney
     ? BUCKETS.filter((b) => t.newMoney!.by[b] >= 100).map((b) => {
-        const eg = fundsFor(b, doc)[0];
+        const eg = fundsFor(b, held)[0];
         return `${BUCKET_PHRASE[b]} ${moneyRound(t.newMoney!.by[b])}${eg ? ` (like ${eg.name})` : ""}`;
       })
     : [];
@@ -330,7 +358,7 @@ function HoldingsDialog({
 }: {
   account: Account;
   doc: HoldingsDoc;
-  balance: { balance: number; balanceDate: string | null };
+  balance: { balance: number; balanceDate: string | null; held: Held | null };
   onSave: (h: HoldingsDoc) => Promise<void>;
   onFunds: () => void;
   onClose: () => void;
@@ -338,7 +366,11 @@ function HoldingsDialog({
   const held = doc.accounts[account.id];
   const [date, setDate] = useState(held?.date ?? today());
   const [lines, setLines] = useState(() =>
-    held ? held.lines.map((l) => ({ fund: l.fund, amount: dollarsText(l.cents) })) : [{ fund: "", amount: "" }],
+    held
+      ? held.lines.map((l) => ({ fund: l.fund, amount: dollarsText(l.cents) }))
+      : balance.held
+        ? balance.held.lines.map((l) => ({ fund: l.fund?.id ?? "", amount: dollarsText(l.cents) }))
+        : [{ fund: "", amount: "" }],
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -382,6 +414,12 @@ function HoldingsDialog({
           void save();
         }}
       >
+        {balance.held?.source === "download" && (
+          <p className="hint">
+            Right now this comes from your download of {longDay(balance.held.date)}. Saving here takes over until a
+            newer download.
+          </p>
+        )}
         {doc.funds.length === 0 ? (
           <p className="hint">
             First add the funds it holds, with what each is made of.{" "}
@@ -472,25 +510,58 @@ function HoldingsDialog({
   );
 }
 
-type FundRow = Record<AssetClass, string> & { id: string; name: string; updated: string | null };
+/**
+ * A first guess at a fund's mix from its name, for funds a download brings in. Only the plain
+ * cases; anything else starts as US stocks, and every guess is marked for checking.
+ */
+function guessMix(name: string): Record<AssetClass, string> {
+  const n = name.toLowerCase();
+  const all = (c: AssetClass) =>
+    Object.fromEntries(ASSET_CLASSES.map((k) => [k, k === c ? "100" : "0"])) as Record<AssetClass, string>;
+  if (/money market|cash|sweep|pending|core position|treasury money|government money/.test(n)) return all("cash");
+  if (/\bbond|fixed income|treasur|aggregate|tips\b/.test(n)) return all("bonds");
+  if (/international|intl|ex[- ]us|foreign|emerging|developed|world ex|europe|pacific/.test(n)) return all("intl");
+  return all("us");
+}
+
+type FundRow = Record<AssetClass, string> & {
+  ticker: string;
+  guessed: boolean;
+  id: string;
+  name: string;
+  updated: string | null;
+};
 
 function FundsDialog({
   doc,
+  prefill,
   onSave,
   onClose,
 }: {
   doc: HoldingsDoc;
+  /** Download lines to add as funds, with a first guess at their mix. */
+  prefill: { symbol: string | null; name: string }[];
   onSave: (h: HoldingsDoc) => Promise<void>;
   onClose: () => void;
 }) {
-  const [rows, setRows] = useState<FundRow[]>(() =>
-    doc.funds.map((f) => ({
+  const [rows, setRows] = useState<FundRow[]>(() => [
+    ...doc.funds.map((f) => ({
       id: f.id,
       name: f.name,
+      ticker: f.ticker ?? "",
       updated: f.updated,
+      guessed: false,
       ...(Object.fromEntries(ASSET_CLASSES.map((c) => [c, String(f[c])])) as Record<AssetClass, string>),
     })),
-  );
+    ...prefill.map((p) => ({
+      id: crypto.randomUUID().slice(0, 8),
+      name: p.name,
+      ticker: p.symbol ?? "",
+      updated: null,
+      guessed: true,
+      ...guessMix(p.name),
+    })),
+  ]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dialog = useModal();
@@ -509,6 +580,7 @@ function FundsDialog({
       funds.push({
         id: r.id,
         name: r.name.trim(),
+        ticker: r.ticker.trim() || null,
         updated: r.updated ?? "",
         ...(Object.fromEntries(ASSET_CLASSES.map((c) => [c, Number(r[c])])) as Record<AssetClass, number>),
       });
@@ -540,14 +612,16 @@ function FundsDialog({
         }}
       >
         <p className="hint">
-          What each fund is made of, in percent. A fund's page lists it (look for its asset allocation). Target-date and
-          balanced funds shift toward bonds over the years, so a mix over a year old is flagged.
+          What each fund is made of, in percent. A fund's page lists it (look for its asset allocation). The ticker
+          matches it to holdings downloads in <code>balances/</code>. Target-date and balanced funds shift toward bonds
+          over the years, so a mix over a year old is flagged.
         </p>
         {rows.length > 0 && (
           <table className="grid-table funds-table">
             <thead>
               <tr>
                 <th>Name</th>
+                <th>Ticker</th>
                 {ASSET_CLASSES.map((c) => (
                   <th key={c} className="num">
                     {CLASS_LABEL[c].replace(" stocks", "")}
@@ -572,6 +646,18 @@ function FundsDialog({
                         autoFocus={!r.name}
                       />
                       {old && <span className="pill up">mix from {longDay(r.updated!)}: check it</span>}
+                      {r.guessed && (
+                        <span className="pill up">from a download; mix guessed from its name: check it</span>
+                      )}
+                    </td>
+                    <td>
+                      <input
+                        className="ticker"
+                        value={r.ticker}
+                        maxLength={12}
+                        onChange={(e) => set(i, { ticker: e.target.value })}
+                        aria-label="Ticker"
+                      />
                     </td>
                     {ASSET_CLASSES.map((c) => (
                       <td key={c} className="num">
@@ -615,6 +701,8 @@ function FundsDialog({
                 {
                   id: crypto.randomUUID().slice(0, 8),
                   name: "",
+                  ticker: "",
+                  guessed: false,
                   updated: null,
                   us: "100",
                   intl: "0",

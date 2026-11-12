@@ -23,6 +23,7 @@ import {
   latestNetWorth,
   allocation,
   fundsFor,
+  matchFund,
   towardTarget,
   worthMonths,
   withoutHome,
@@ -484,8 +485,8 @@ test("holdings: dollars per fund give each account's mix, applied to its latest 
     ],
     holdings: {
       funds: [
-        { id: "td", name: "Target 2055", us: 54, intl: 36, bonds: 9, cash: 1, updated: "2026-09-30" },
-        { id: "bnd", name: "Bonds", us: 0, intl: 0, bonds: 100, cash: 0, updated: "2026-09-30" },
+        { id: "td", name: "Target 2055", ticker: null, us: 54, intl: 36, bonds: 9, cash: 1, updated: "2026-09-30" },
+        { id: "bnd", name: "Bonds", ticker: "BND", us: 0, intl: 0, bonds: 100, cash: 0, updated: "2026-09-30" },
       ],
       accounts: {
         ira: {
@@ -531,8 +532,84 @@ test("holdings: dollars per fund give each account's mix, applied to its latest 
   assert.equal(towardTarget(total, { stocks: 100, intl: 30 }).newMoney, null, "0% bonds needs selling");
 
   assert.deepEqual(
-    fundsFor("safe", worth.holdings!).map((f) => f.id),
+    fundsFor(
+      "safe",
+      accounts.map((a) => a.held),
+    ).map((f) => f.id),
     ["bnd"],
   );
-  assert.deepEqual(fundsFor("us", worth.holdings!), [], "no fund is mostly US stocks");
+  assert.deepEqual(
+    fundsFor(
+      "us",
+      accounts.map((a) => a.held),
+    ),
+    [],
+    "no fund is mostly US stocks",
+  );
+});
+
+test("holdings: a newer download fills an account in, matching its funds by ticker or name", () => {
+  const worth: Worth = {
+    me: "me",
+    people: ["me"],
+    types: { investment: { group: "invested", debt: false } },
+    accounts: [{ id: "brk", name: "Brokerage", owner: "me", type: "investment", match: "7788", closed: false }],
+    problems: [],
+    balances: [],
+    found: [
+      {
+        ref: "7788",
+        kind: "investment",
+        date: "2026-11-08",
+        cents: 10_000_00,
+        person: "me",
+        file: "balances/positions.csv",
+        lines: [
+          { symbol: "VTI", name: "Vanguard Total Stock Market ETF", cents: 6_000_00 },
+          { symbol: null, name: "Total bond", cents: 3_000_00 },
+          { symbol: "SPAXX", name: "Money Market", cents: 1_000_00 },
+        ],
+      },
+      { ref: "7788", kind: "investment", date: "2026-11-08", cents: 5, person: "jordan", file: "x.csv", lines: [] },
+    ],
+    holdings: {
+      funds: [
+        { id: "vti", name: "US stocks", ticker: "VTI", us: 100, intl: 0, bonds: 0, cash: 0, updated: "2026-01-01" },
+        { id: "bnd", name: "Total Bond", ticker: "BND", us: 0, intl: 0, bonds: 100, cash: 0, updated: "2026-01-01" },
+      ],
+      accounts: { brk: { date: "2026-10-01", lines: [{ fund: "vti", cents: 1 }] } },
+      target: null,
+    },
+  };
+  const [a] = allocation(worth).accounts;
+  assert.equal(a.held?.source, "download", "newer than what's typed");
+  assert.deepEqual(
+    a.held!.lines.map((l) => l.fund?.id ?? null),
+    ["vti", "bnd", null],
+    "by ticker, by name, and one with no fund yet",
+  );
+  assert.deepEqual(Object.fromEntries(Object.entries(a.mix).map(([k, v]) => [k, Math.round(v)])), {
+    us: 6_000_00,
+    intl: 0,
+    bonds: 3_000_00,
+    cash: 0,
+    unknown: 1_000_00,
+  });
+  assert.equal(
+    matchFund({ symbol: "VXUS", name: "Vanguard Total International" }, [
+      { id: "x", name: "Total intl (VXUS)", ticker: null, us: 0, intl: 100, bonds: 0, cash: 0, updated: "" },
+    ])?.id,
+    "x",
+    "the ticker in a fund's name",
+  );
+  assert.equal(
+    matchFund({ symbol: "VT", name: "Vanguard Total World" }, [
+      { id: "x", name: "Total intl (VXUS)", ticker: null, us: 0, intl: 100, bonds: 0, cash: 0, updated: "" },
+    ]),
+    null,
+    "as a whole word only",
+  );
+  // Typed on the same day or later wins.
+  worth.holdings!.accounts.brk.date = "2026-11-08";
+  assert.equal(allocation(worth).accounts[0].held?.source, "typed");
 });

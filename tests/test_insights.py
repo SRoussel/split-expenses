@@ -995,6 +995,10 @@ class HoldingsTest(unittest.TestCase):
     def test_saved_and_shown_with_net_worth(self):
         saved = insights.save_holdings(self.root, self.doc())
         self.assertEqual(saved["funds"][0]["name"], "Total US")
+        self.assertIsNone(saved["funds"][0]["ticker"])
+        with_ticker = insights.save_holdings(self.root, self.doc(funds=[{**self.fund, "ticker": " vti "}]))
+        self.assertEqual(with_ticker["funds"][0]["ticker"], "VTI")
+        saved = insights.save_holdings(self.root, self.doc())
         self.assertRegex(saved["funds"][0]["updated"], r"\d{4}-\d{2}-\d{2}")
         self.assertEqual(insights.worth(self.root)["holdings"], saved)
 
@@ -1020,6 +1024,8 @@ class HoldingsTest(unittest.TestCase):
             self.doc(accounts={self.acct: {"date": "2026-11-01", "lines": [{"fund": "vti", "cents": 0}]}}),
             self.doc(accounts={self.acct: {"date": "2026-11-01", "lines": [{"fund": "vti", "cents": 1.5}]}}),
             self.doc(target={"stocks": 120, "intl": 0}),
+            self.doc(funds=[{**self.fund, "ticker": "VT I"}]),
+            self.doc(funds=[{**self.fund, "ticker": "vti"}, {**self.fund, "id": "b", "ticker": "VTI"}]),
             self.doc(target={"stocks": 80}),
             {**self.doc(), "extra": 1},
         ]

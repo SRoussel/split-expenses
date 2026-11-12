@@ -109,6 +109,8 @@ def balance_from_ofx(text):
 RUNNING_COLUMNS = ("running bal.", "running balance", "balance", "ledger balance", "available balance")
 VALUE_COLUMNS = ("current value", "market value", "total value", "ending value", "value", "market value ($)")
 ACCOUNT_COLUMNS = ("account number", "account", "account name", "acct", "account #")
+SYMBOL_COLUMNS = ("symbol", "ticker", "symbol/cusip", "ticker symbol")
+NAME_COLUMNS = ("description", "security description", "investment name", "fund name", "security name", "name")
 DATE_COLUMNS = ("date", "transaction date", "posted date", "posting date", "post date", "trans. date")
 CSV_DATES = ("%m/%d/%Y", "%m/%d/%y", "%Y-%m-%d", "%b-%d-%Y", "%b %d, %Y", "%B %d, %Y")
 
@@ -150,7 +152,8 @@ def balances_from_csv(text, filename, file_date):
         if date_i is not None and running_i is not None:
             return running_balances(rows[start + 1 :], date_i, running_i, ref_from_name(filename))
         if value_i is not None:
-            return holdings_total(rows[start + 1 :], value_i, account_i, text, filename, file_date)
+            names = (column(header, SYMBOL_COLUMNS), column(header, NAME_COLUMNS))
+            return holdings_total(rows[start + 1 :], value_i, account_i, text, filename, file_date, names)
     return "no balance or value column"
 
 
@@ -175,8 +178,15 @@ def running_balances(rows, date_i, bal_i, ref):
     return [{"ref": ref, "kind": "bank", "date": d, "cents": c} for d, c in by_month.values()]
 
 
-def holdings_total(rows, value_i, account_i, text, filename, file_date):
-    totals, total_rows = {}, {}
+def holdings_total(rows, value_i, account_i, text, filename, file_date, names=(None, None)):
+    """Each account's total, and the funds it's made of (`lines`: symbol, name, cents) when
+    the file names them, so the page can tell what the account holds."""
+    symbol_i, name_i = names
+    totals, total_rows, lines = {}, {}, {}
+
+    def cell(r, i):
+        return r[i].strip() if i is not None and i < len(r) else ""
+
     for r in rows:
         if len(r) <= value_i:
             continue
@@ -192,6 +202,10 @@ def holdings_total(rows, value_i, account_i, text, filename, file_date):
             total_rows[ref] = cents  # a total row already adds up the others
         else:
             totals[ref] = totals.get(ref, 0) + cents
+            symbol = re.sub(r"[^\w.-]", "", cell(r, symbol_i)).upper()[:12] or None
+            name = " ".join(cell(r, name_i).split())[:80] or symbol
+            if name and cents:
+                lines.setdefault(ref, []).append({"symbol": symbol, "name": name, "cents": cents})
     if None in total_rows and any(r is not None for r in totals):
         del total_rows[None]  # a grand total across accounts, when each row says its account
     totals.update(total_rows)
@@ -205,7 +219,14 @@ def holdings_total(rows, value_i, account_i, text, filename, file_date):
         re.I,
     )
     date = (csv_date(as_of.group(1).replace(",", ", ").replace("  ", " ")) if as_of else None) or file_date
-    return [{"ref": ref, "kind": "investment", "date": date, "cents": c} for ref, c in totals.items()]
+    out = []
+    for ref, c in totals.items():
+        found = {"ref": ref, "kind": "investment", "date": date, "cents": c}
+        # Only when the funds add up to the total: otherwise some rows weren't funds.
+        if lines.get(ref) and sum(x["cents"] for x in lines[ref]) == c:
+            found["lines"] = lines[ref][:40]
+        out.append(found)
+    return out
 
 
 def read_balances(path):
@@ -226,7 +247,7 @@ def read_balances(path):
     return [found] if found else []
 
 
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 FOLDERS = {"statements": (".pdf", ".ofx", ".qfx", ".csv"), "balances": (".ofx", ".qfx", ".csv")}
 
 

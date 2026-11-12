@@ -896,13 +896,15 @@ def change_worth(root, body):
 
 
 # What the investment and retirement accounts hold (holdings.json), typed in, never looked up:
-#   {"funds": [{"id": ..., "name": "Total US stock", "us": 100, "intl": 0, "bonds": 0, "cash": 0,
+#   {"funds": [{"id": ..., "name": "Total US stock", "ticker": "VTI" or null, "us": 100, "intl": 0, "bonds": 0, "cash": 0,
 #               "updated": "2026-11-12"}, ...],
 #    "accounts": {"<account id>": {"date": "2026-11-01", "lines": [{"fund": "<fund id>", "cents": 1234500}]}},
 #    "target": {"stocks": 80, "intl": 30} or null}
 # A fund's mix is percentages of US stocks, international stocks, bonds and cash, adding up to 100;
 # "updated" is when its mix last changed (target-date funds drift, so it's worth knowing).
-# The target's "intl" is the share of the stocks that's international.
+# The target's "intl" is the share of the stocks that's international. A holdings download in
+# balances/ lists an account's funds; those are matched to funds here by ticker (or name), and a
+# download newer than what's typed for an account is used instead.
 
 MIX = ("us", "intl", "bonds", "cash")
 MAX_FUNDS = 100
@@ -934,10 +936,19 @@ def clean_holdings(body, account_ids, before=None, today=None):
             raise ValueError(f"{name}: its mix has to add up to 100%")
         if any(g["id"] == f["id"] for g in funds):
             raise ValueError("two funds with the same id")
+        ticker = f.get("ticker")
+        if ticker in ("", None):
+            ticker = None
+        elif not isinstance(ticker, str) or not re.fullmatch(r"[A-Za-z0-9.-]{1,12}", ticker.strip()):
+            raise ValueError(f"{name}: a ticker is letters and digits, like VTI")
+        else:
+            ticker = ticker.strip().upper()
+        if ticker and any(g.get("ticker") == ticker for g in funds):
+            raise ValueError(f"two funds with the ticker {ticker}")
         mix = {k: f[k] for k in MIX}
         prev = old.get(f["id"])
         updated = prev.get("updated") or today if prev and all(prev.get(k) == mix[k] for k in MIX) else today
-        funds.append({"id": f["id"], "name": name, **mix, "updated": updated})
+        funds.append({"id": f["id"], "name": name, "ticker": ticker, **mix, "updated": updated})
     fund_ids = {f["id"] for f in funds}
 
     accounts_in = body.get("accounts", {})

@@ -2196,3 +2196,15 @@ dialog.export.wide {
     display: none;
   }
 }
+.holdings .unmatched {
+  color: var(--muted);
+  text-decoration: underline dotted;
+}
+.funds-table input.ticker {
+  width: 6em;
+  text-transform: uppercase;
+}
+.funds-table .pill {
+  display: inline-block;
+  margin-top: 4px;
+}
