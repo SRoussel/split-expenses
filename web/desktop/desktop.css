@@ -2208,3 +2208,31 @@ dialog.export.wide {
   display: inline-block;
   margin-top: 4px;
 }
+
+/* What if: a purchase or a monthly cost, against the projection. */
+.whatif {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.whatif-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.whatif-form .proj-input input {
+  width: 9em;
+}
+.whatif-form label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.whatif-years {
+  width: 4em;
+}
+.whatif-result {
+  margin: 10px 0 0;
+  max-width: 70ch;
+}

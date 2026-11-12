@@ -5,7 +5,18 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FIRST_YEAR, LAST_YEAR } from "./history";
-import { historyAverage, odds, project, RUNS, sustainableSpend, type Plan, type Projection } from "./projection";
+import {
+  historyAverage,
+  odds,
+  project,
+  RUNS,
+  sustainableSpend,
+  whatIf,
+  type Change,
+  type Plan,
+  type Projection,
+  type WhatIf as WhatIfResult,
+} from "./projection";
 import { money, moneyCompact, moneyRound } from "./format";
 
 const OLD_KEY = "insights-projection"; // where the first version kept them, in the browser
@@ -286,6 +297,7 @@ export default function Projection({
             )}
           </p>
           <FanChart result={result} retireAge={plan.retireAge} />
+          <WhatIf plan={plan} />
         </>
       )}
     </section>
@@ -444,4 +456,110 @@ function niceStep(max: number): number {
   const p = 10 ** Math.floor(Math.log10(raw));
   for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= raw) return m * p;
   return 10 * p;
+}
+
+/** "a year", "5 months", "1.5 years": how much later, in words. */
+function later(years: number): string {
+  const months = Math.round(years * 12);
+  if (months < 1) return "less than a month";
+  if (months < 24) return `${months} month${months === 1 ? "" : "s"}`;
+  return `${Math.round(years * 2) / 2} years`;
+}
+
+/**
+ * What a big purchase or a new monthly cost does to the plan: less at retirement, the odds,
+ * and what it takes to make up for it (spend less later, or retire later).
+ */
+function WhatIf({ plan }: { plan: Plan }) {
+  const [how, setHow] = useState<"once" | "monthly">("once");
+  const [amount, setAmount] = useState("");
+  const [years, setYears] = useState("");
+  const cents = Math.round((Number(amount.replace(/[$,\s]/g, "")) || 0) * 100);
+  const yearsN = years.trim() ? Math.max(1, Math.round(Number(years) || 0)) : null;
+  const change: Change | null =
+    cents > 0 ? (how === "once" ? { once: cents } : { monthly: cents, years: yearsN }) : null;
+
+  // Worked out a moment after typing stops: it runs the projection a few dozen times.
+  const key = JSON.stringify([plan, change]);
+  const [shown, setShown] = useState<{ key: string; w: WhatIfResult } | null>(null);
+  useEffect(() => {
+    if (!change) return;
+    const t = setTimeout(() => setShown({ key, w: whatIf(plan, change) }), 350);
+    return () => clearTimeout(t);
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const w = change && shown?.key === key ? shown.w : null;
+
+  const retiring = plan.retireAge > plan.age;
+  const what =
+    change && "once" in change
+      ? `Spending ${moneyRound(cents)} now`
+      : `Spending ${moneyRound(cents)} a month ${yearsN ? `for ${yearsN} year${yearsN === 1 ? "" : "s"}` : "from now on"}`;
+
+  return (
+    <div className="whatif">
+      <form className="whatif-form" onSubmit={(e) => e.preventDefault()}>
+        <strong>What if I spend</strong>
+        <span className="proj-input unit-money">
+          <input
+            id="whatif-amount"
+            inputMode="decimal"
+            value={amount}
+            placeholder="40000"
+            onChange={(e) => setAmount(e.target.value)}
+            aria-label="Amount"
+          />
+        </span>
+        <select value={how} onChange={(e) => setHow(e.target.value as "once" | "monthly")} aria-label="How often">
+          <option value="once">once, now</option>
+          <option value="monthly">a month</option>
+        </select>
+        {how === "monthly" && (
+          <select value={years} onChange={(e) => setYears(e.target.value)} aria-label="For how long">
+            <option value="">from now on</option>
+            {[1, 2, 3, 4, 5, 6, 7, 8, 10, 15, 20, 25, 30].map((n) => (
+              <option key={n} value={String(n)}>
+                for {n} year{n === 1 ? "" : "s"}
+              </option>
+            ))}
+          </select>
+        )}
+        <span className="muted small">like a car, a trip, or more rent</span>
+      </form>
+      {change && !w && <p className="muted">Working it out…</p>}
+      {w && (
+        <p className="whatif-result">
+          {what}
+          {retiring ? (
+            <>
+              : at {plan.retireAge} you&apos;d likely have{" "}
+              <b>{moneyRound(w.atRetirement[0] - w.atRetirement[1])} less</b> ({moneyRound(w.atRetirement[1])} instead
+              of {moneyRound(w.atRetirement[0])}).
+            </>
+          ) : (
+            "."
+          )}{" "}
+          {odds(w.lasts[1]) === odds(w.lasts[0])
+            ? `The money still lasts in ${odds(w.lasts[1])} futures.`
+            : `The money lasts in ${odds(w.lasts[1])} futures instead of ${odds(w.lasts[0])}.`}{" "}
+          {w.canSpend[0] - w.canSpend[1] >= 1000 ? (
+            <>
+              To keep the same 9 in 10 odds, you&apos;d spend{" "}
+              <b>{moneyRound(w.canSpend[0] - w.canSpend[1])} a month less</b> in retirement ({moneyRound(w.canSpend[1])}{" "}
+              instead of {moneyRound(w.canSpend[0])})
+              {retiring && w.retireLater !== null && w.retireLater > 0 ? (
+                <>
+                  , or retire about <b>{later(w.retireLater)} later</b>
+                </>
+              ) : retiring && w.retireLater === null ? (
+                ", and retiring up to 10 years later wouldn't make it up"
+              ) : null}
+              .
+            </>
+          ) : (
+            "It barely changes what you could spend in retirement."
+          )}
+        </p>
+      )}
+    </div>
+  );
 }

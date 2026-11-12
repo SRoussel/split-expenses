@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { REAL_RETURNS } from "./history";
-import { flow, historyAverage, odds, project, stocksAt, sustainableSpend, type Plan } from "./projection";
+import {
+  flow,
+  historyAverage,
+  odds,
+  project,
+  stocksAt,
+  sustainableSpend,
+  whatIf,
+  withChange,
+  type Plan,
+} from "./projection";
 
 const plan: Plan = {
   age: 40,
@@ -147,4 +157,26 @@ test("odds read as words, not overly exact percentages", () => {
   assert.equal(odds(0.93), "about 9 in 10");
   assert.equal(odds(0.5), "about 5 in 10");
   assert.equal(odds(0.02), "fewer than 1 in 20");
+});
+
+test("what if: a cost comes out of saving before retirement and adds to spending after", () => {
+  const monthly = withChange(plan, { monthly: 300_00, years: 5 });
+  assert.equal(flow(monthly, 40), (1_500_00 - 300_00) * 12);
+  assert.equal(flow(monthly, 44), (1_500_00 - 300_00) * 12);
+  assert.equal(flow(monthly, 45), 1_500_00 * 12, "five years: 40 to 44");
+  const forGood = withChange({ ...plan, taxRate: 0.2, pretaxShare: 0.5 }, { monthly: 100_00, years: null });
+  // In retirement it's spent like the rest, so taxed the same way: (4,000 + 100) × 12 ÷ 0.9.
+  assert.equal(Math.round(flow(forGood, 65)), Math.round(-(4_100_00 * 12) / 0.9));
+  assert.equal(withChange(plan, { once: 40_000_00 }).start, 60_000_00);
+});
+
+test("what if: spending more now costs at retirement, and retiring later can make it up", () => {
+  const w = whatIf(plan, { once: 40_000_00 }, 400);
+  assert.ok(w.atRetirement[1] < w.atRetirement[0]);
+  assert.ok(w.lasts[1] <= w.lasts[0]);
+  assert.ok(w.canSpend[1] < w.canSpend[0]);
+  assert.ok(w.retireLater !== null && w.retireLater > 0 && w.retireLater < 10, String(w.retireLater));
+  const none = whatIf(plan, { once: 0 }, 400);
+  assert.equal(none.retireLater, 0);
+  assert.deepEqual(none.canSpend[0], none.canSpend[1]);
 });
