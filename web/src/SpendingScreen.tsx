@@ -339,8 +339,9 @@ export default function SpendingScreen({
           title="Delete this upload?"
           message={
             <>
-              Removes <strong>{deleting.name}</strong> ({nameOf(deleting.person_id)}) from spending and cash flow. If
-              the same import added a shared entry to the ledger, that entry stays; void it there if you need to.
+              Removes <strong>{deleting.name}</strong> ({nameOf(deleting.person_id)}) from spending and cash flow. The
+              shared expenses it added to the Ledger are voided too, so the balance drops them; they stay visible,
+              crossed out, and can be restored. Any you&apos;ve edited since are left alone.
             </>
           }
           confirmLabel="Delete upload"

@@ -12,7 +12,7 @@
 
 import { requireMembership, requireUser, sha256Hex } from "./auth";
 import { type Env, HttpError, json, readBody } from "./http";
-import { budgetStatements, importFor } from "./spending";
+import { budgetStatements, importFor, removeUpload } from "./spending";
 
 const KEY_FORMAT = /^Bearer (split_[A-Za-z0-9_-]{43})$/;
 
@@ -88,25 +88,7 @@ export async function desktopBudgets(request: Request, env: Env): Promise<Respon
  */
 export async function desktopRemove(request: Request, env: Env, id: string): Promise<Response> {
   const { userId, household_id } = await requireKey(request, env);
-  const batch = await env.DB.prepare("SELECT entry_id FROM spending_batches WHERE id = ? AND household_id = ?")
-    .bind(id, household_id)
-    .first<{ entry_id: string | null }>();
-  const entryId = batch ? batch.entry_id : id;
-  // Its shared expense, and any at their own split that came with it.
-  const voidEntry = env.DB.prepare(
-    `UPDATE entries SET voided_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), voided_by = ?
-     WHERE (id = ? OR upload_of = ?) AND household_id = ? AND voided_at IS NULL
-       AND EXISTS (SELECT 1 FROM entry_breakdown WHERE entry_id = entries.id)`,
-  ).bind(userId, entryId, id, household_id);
-  const results = await env.DB.batch(
-    batch
-      ? [
-          env.DB.prepare("DELETE FROM spending_batches WHERE id = ? AND household_id = ?").bind(id, household_id),
-          voidEntry,
-        ]
-      : [voidEntry],
-  );
-  if (!batch && !results[0].meta.changes) throw new HttpError(404, "Upload not found.");
+  if (!(await removeUpload(env, household_id, userId, id, true))) throw new HttpError(404, "Upload not found.");
   return json({ ok: true });
 }
 

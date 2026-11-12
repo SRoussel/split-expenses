@@ -375,13 +375,46 @@ export async function moveSpending(request: Request, env: Env): Promise<Response
   return json({ ok: true });
 }
 
-/** Undo a personal upload. (The shared entry from the same import, if any, is voided separately.) */
+/**
+ * Take an upload back out: its spending totals are deleted, and the shared expenses it added
+ * to the ledger (the one at your usual split, and any at their own split) are voided, so they
+ * still show, crossed out. One you've edited since isn't the upload's any more, so it stays.
+ *
+ * `id` is the upload, or, with `entryAlone`, the ledger entry of an import that had only a
+ * shared part. Returns false when there's nothing by that id.
+ */
+export async function removeUpload(
+  env: Env,
+  householdId: string,
+  userId: string,
+  id: string,
+  entryAlone: boolean,
+): Promise<boolean> {
+  const batch = await env.DB.prepare("SELECT entry_id FROM spending_batches WHERE id = ? AND household_id = ?")
+    .bind(id, householdId)
+    .first<{ entry_id: string | null }>();
+  if (!batch && !entryAlone) return false;
+  const entryId = batch ? batch.entry_id : id;
+  const voidEntries = env.DB.prepare(
+    `UPDATE entries SET voided_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), voided_by = ?
+     WHERE (id = ? OR upload_of = ?) AND household_id = ? AND voided_at IS NULL
+       AND EXISTS (SELECT 1 FROM entry_breakdown WHERE entry_id = entries.id)`,
+  ).bind(userId, entryId, id, householdId);
+  const results = await env.DB.batch(
+    batch
+      ? [
+          env.DB.prepare("DELETE FROM spending_batches WHERE id = ? AND household_id = ?").bind(id, householdId),
+          voidEntries,
+        ]
+      : [voidEntries],
+  );
+  return Boolean(batch) || results[0].meta.changes > 0;
+}
+
+/** Delete an upload from the Spending tab, with the shared expenses it brought. */
 export async function deleteBatch(request: Request, env: Env, id: string): Promise<Response> {
   const user = await requireUser(request, env);
   const { household_id } = await requireMembership(env, user.id);
-  const res = await env.DB.prepare("DELETE FROM spending_batches WHERE id = ? AND household_id = ?")
-    .bind(id, household_id)
-    .run();
-  if (!res.meta.changes) throw new HttpError(404, "Upload not found.");
+  if (!(await removeUpload(env, household_id, user.id, id, false))) throw new HttpError(404, "Upload not found.");
   return json({ ok: true });
 }
