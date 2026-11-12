@@ -24,6 +24,7 @@ import {
   allocation,
   fundsFor,
   matchFund,
+  priceChanges,
   towardTarget,
   worthMonths,
   withoutHome,
@@ -612,4 +613,65 @@ test("holdings: a newer download fills an account in, matching its funds by tick
   // Typed on the same day or later wins.
   worth.holdings!.accounts.brk.date = "2026-11-08";
   assert.equal(allocation(worth).accounts[0].held?.source, "typed");
+});
+
+test("prices: the same places per visit, the latest three months against the same three a year before", () => {
+  const rows: Txn[] = [];
+  const visits = (merchant: string, category: string, month: string, amounts: number[]) =>
+    amounts.forEach((c, i) => rows.push(txn(`${month}-${String(5 + i).padStart(2, "0")}`, c, merchant, category)));
+  // A year before: Aug to Oct 2025. Now: Aug to Oct 2026.
+  visits("Freshway", "groceries", "2025-08", [10000, 10000]);
+  visits("Freshway", "groceries", "2025-09", [10000]);
+  visits("Freshway", "groceries", "2026-09", [11000, 11000]);
+  visits("Freshway", "groceries", "2026-10", [11000]);
+  visits("Cafe", "dining", "2025-10", [500, 500, 500]);
+  visits("Cafe", "dining", "2026-08", [600, 600, 600]);
+  visits("Once", "dining", "2025-09", [900]); // one visit: doesn't count
+  visits("Once", "dining", "2026-09", [900, 900]);
+  visits("Furniture", "household", "2025-08", [5000, 5000]);
+  visits("Furniture", "household", "2026-08", [50000, 50000]); // 10×: what was bought, not prices
+  visits("Salary", "income", "2025-08", [500000, 500000]);
+  visits("Salary", "income", "2026-08", [600000, 600000]);
+  visits("Middle", "dining", "2026-03", [100000]); // between the stretches: ignored
+  rows.sort((a, b) => b.date.localeCompare(a.date));
+
+  const p = priceChanges(rows, "income")!;
+  assert.deepEqual(
+    [p.earlier, p.recent],
+    [
+      ["2025-08", "2025-10"],
+      ["2026-08", "2026-10"],
+    ],
+  );
+  assert.equal(p.gap, 12);
+  assert.deepEqual(
+    p.merchants.map((m) => [m.merchant, Math.round(m.change * 100), m.outlier]),
+    [
+      ["Furniture", 900, true],
+      ["Cafe", 20, false],
+      ["Freshway", 10, false],
+    ],
+  );
+  // Weighted by what was spent before: $300 at Freshway (+10%), $15 at the cafe (+20%).
+  assert.equal(Math.round(p.overall! * 10000), Math.round(((30000 * 0.1 + 1500 * 0.2) / 31500) * 10000));
+  assert.deepEqual(
+    p.categories.map((c) => c.category),
+    ["groceries", "dining"],
+  );
+  assert.ok(p.covered > 0 && p.covered < 1);
+
+  // Less than a year of files: the first three months, when they start far enough back.
+  const year: Txn[] = [];
+  for (const [date, cents] of [
+    ["2026-01-05", 9000],
+    ["2026-02-05", 9000],
+    ["2026-09-05", 9900],
+    ["2026-10-05", 9900],
+  ] as const)
+    year.push(txn(date, cents, "Freshway", "groceries"));
+  year.reverse();
+  const s = priceChanges(year, "income")!;
+  assert.deepEqual([s.earlier, s.recent, s.gap], [["2026-01", "2026-03"], ["2026-08", "2026-10"], 7]);
+  assert.equal(Math.round(s.overall! * 100), 10);
+  assert.equal(priceChanges(year.slice(0, 2).concat(txn("2026-05-05", 1, "x", "dining")), "income"), null, "too close");
 });

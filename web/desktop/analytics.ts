@@ -952,3 +952,108 @@ export function latestNetWorth(worth: Worth): NetWorthNote | null {
     previous_cents: before?.net ?? null,
   };
 }
+
+// ---------------------------------------------------------------------------
+// What things cost: the same places now against a year before
+// ---------------------------------------------------------------------------
+
+/** Visits at least this many times in each stretch to count. */
+const PRICE_MIN_VISITS = 2;
+/** Beyond these, a change is more likely what you buy there than its prices: shown, not counted. */
+const PRICE_MAX_UP = 2;
+const PRICE_MAX_DOWN = 0.5;
+
+export interface PriceChange {
+  merchant: string;
+  category: string;
+  /** The usual (median) amount per visit, then and now. */
+  before: number;
+  after: number;
+  visits: [number, number];
+  /** after / before − 1. */
+  change: number;
+  /** What was spent there in the earlier stretch: how much it counts towards the rest. */
+  weight: number;
+  /** Changed too much to be prices: left out of the totals. */
+  outlier: boolean;
+}
+
+/** Each change weighted by what was spent there before: what the old basket costs now. */
+const weighted = (rows: PriceChange[]) => {
+  const w = rows.reduce((n, r) => n + r.weight, 0);
+  return w > 0 ? rows.reduce((n, r) => n + r.weight * r.change, 0) / w : null;
+};
+
+/**
+ * How much more (or less) the places you go regularly take per visit: the latest three months
+ * against the same three a year before (or, with less than that, the first three months there
+ * are, if they start at least six months earlier). It's per visit, so it mixes prices with what you
+ * buy, which is why only places with a few visits each time count, and big jumps are left out.
+ */
+export function priceChanges(txns: Txn[], income: string, months = 3) {
+  const spend = txns.filter((t) => t.category !== income && t.cents > 0);
+  if (!spend.length) return null;
+  const last = monthOf(spend[0].date);
+  const first = monthOf(spend[spend.length - 1].date);
+  const recent = [shiftMonth(last, -(months - 1)), last] as const;
+  let earlier: [string, string] = [shiftMonth(recent[0], -12), shiftMonth(last, -12)];
+  if (earlier[0] < first) {
+    earlier = [first, shiftMonth(first, months - 1)];
+    if (monthRange(earlier[0], recent[0]).length - 1 < 6) return null;
+  }
+  const gap = monthRange(earlier[0], recent[0]).length - 1;
+  const inside = (t: Txn, [a, b]: readonly [string, string]) => monthOf(t.date) >= a && monthOf(t.date) <= b;
+
+  const by = new Map<string, { category: string; then: number[]; now: number[] }>();
+  for (const t of spend) {
+    const when = inside(t, earlier) ? "then" : inside(t, recent) ? "now" : null;
+    if (!when) continue;
+    const m = by.get(t.merchant) ?? { category: t.category, then: [], now: [] };
+    m[when].push(t.cents);
+    if (when === "now") m.category = t.category; // as it's filed lately
+    by.set(t.merchant, m);
+  }
+  const merchants: PriceChange[] = [];
+  for (const [merchant, m] of by) {
+    if (m.then.length < PRICE_MIN_VISITS || m.now.length < PRICE_MIN_VISITS) continue;
+    const before = median(m.then);
+    const after = median(m.now);
+    const ratio = after / before;
+    merchants.push({
+      merchant,
+      category: m.category,
+      before,
+      after,
+      visits: [m.then.length, m.now.length],
+      change: ratio - 1,
+      weight: m.then.reduce((a, b) => a + b, 0),
+      outlier: ratio > PRICE_MAX_UP || ratio < PRICE_MAX_DOWN,
+    });
+  }
+  merchants.sort((a, b) => b.change - a.change);
+  const counted = merchants.filter((m) => !m.outlier);
+  const cats = new Map<string, PriceChange[]>();
+  for (const m of counted) cats.set(m.category, [...(cats.get(m.category) ?? []), m]);
+  const categories = [...cats]
+    .map(([category, rows]) => ({
+      category,
+      change: weighted(rows)!,
+      merchants: rows.length,
+      weight: rows.reduce((n, r) => n + r.weight, 0),
+    }))
+    .sort((a, b) => b.weight - a.weight);
+  const recentSpend = spend.filter((t) => inside(t, recent)).reduce((n, t) => n + t.cents, 0);
+  const countedNow = new Set(counted.map((m) => m.merchant));
+  const covered = spend.filter((t) => inside(t, recent) && countedNow.has(t.merchant)).reduce((n, t) => n + t.cents, 0);
+  return {
+    recent,
+    earlier,
+    /** Months from the start of one stretch to the start of the other. */
+    gap,
+    overall: weighted(counted),
+    categories,
+    merchants,
+    /** The share of the latest stretch's spending at places that count. */
+    covered: recentSpend > 0 ? covered / recentSpend : 0,
+  };
+}

@@ -25,6 +25,7 @@ import ExportDialog from "./ExportDialog";
 import Lede, { Fig } from "./Lede";
 import FlowChart from "./FlowChart";
 import MonthChart from "./MonthChart";
+import PricesView from "./PricesView";
 import RecurringView from "./RecurringView";
 import WorthView from "./WorthView";
 import YearView from "./YearView";
@@ -37,13 +38,14 @@ const PRESETS: { id: Preset; label: string }[] = [
 ];
 
 type Theme = "system" | "light" | "dark";
-type Screen = "overview" | "changes" | "budgets" | "recurring" | "year" | "worth";
+type Screen = "overview" | "changes" | "budgets" | "recurring" | "prices" | "year" | "worth";
 
 const SCREENS: { id: Screen; label: string }[] = [
   { id: "overview", label: "Where the money goes" },
   { id: "changes", label: "What changed" },
   { id: "budgets", label: "Budgets" },
   { id: "recurring", label: "Recurring charges" },
+  { id: "prices", label: "What things cost" },
   { id: "year", label: "Year in review" },
   { id: "worth", label: "Net worth" },
 ];
@@ -400,6 +402,8 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
             <WorthView txns={txns} income={income} />
           ) : screen === "year" ? (
             <YearView txns={scoped} income={income} onOpen={openInOverview} />
+          ) : screen === "prices" ? (
+            <PricesView txns={scoped} income={income} onOpen={openInOverview} />
           ) : screen === "recurring" ? (
             <RecurringView txns={scoped} income={income} today={txns[0].date} onOpen={openInOverview} />
           ) : (
