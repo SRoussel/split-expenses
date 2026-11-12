@@ -885,6 +885,7 @@ def worth(root):
         "people": people,
         "me": ME,
         "projection": read_projection(root),
+        "holdings": read_holdings(root, {a["id"] for a in data.get("accounts", [])}),
     }
 
 
@@ -892,6 +893,113 @@ def change_worth(root, body):
     people = sorted({t["person"] for t in load(root)["transactions"]} | {ME})
     balances.change_accounts(desktop_file(root, "accounts.json"), people, body)
     return worth(root)
+
+
+# What the investment and retirement accounts hold (holdings.json), typed in, never looked up:
+#   {"funds": [{"id": ..., "name": "Total US stock", "us": 100, "intl": 0, "bonds": 0, "cash": 0,
+#               "updated": "2026-11-12"}, ...],
+#    "accounts": {"<account id>": {"date": "2026-11-01", "lines": [{"fund": "<fund id>", "cents": 1234500}]}},
+#    "target": {"stocks": 80, "intl": 30} or null}
+# A fund's mix is percentages of US stocks, international stocks, bonds and cash, adding up to 100;
+# "updated" is when its mix last changed (target-date funds drift, so it's worth knowing).
+# The target's "intl" is the share of the stocks that's international.
+
+MIX = ("us", "intl", "bonds", "cash")
+MAX_FUNDS = 100
+MAX_LINES = 40
+ID_RE = r"[\w-]{1,64}"
+
+
+def _pct(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 100
+
+
+def clean_holdings(body, account_ids, before=None, today=None):
+    """Check a whole holdings document from the page; raises ValueError on anything off."""
+    if not isinstance(body, dict) or not set(body) <= {"funds", "accounts", "target"}:
+        raise ValueError("expected funds, accounts and a target")
+    today = today or datetime.now().strftime("%Y-%m-%d")
+    old = {f["id"]: f for f in (before or {}).get("funds", [])}
+    funds_in = body.get("funds", [])
+    if not isinstance(funds_in, list) or len(funds_in) > MAX_FUNDS:
+        raise ValueError("bad list of funds")
+    funds = []
+    for f in funds_in:
+        if not isinstance(f, dict) or not isinstance(f.get("id"), str) or not re.fullmatch(ID_RE, f["id"]):
+            raise ValueError("bad fund")
+        name = " ".join(str(f.get("name", "")).split())[:80] if isinstance(f.get("name"), str) else ""
+        if not name:
+            raise ValueError("each fund needs a name")
+        if not all(_pct(f.get(k)) for k in MIX) or abs(sum(f[k] for k in MIX) - 100) > 0.01:
+            raise ValueError(f"{name}: its mix has to add up to 100%")
+        if any(g["id"] == f["id"] for g in funds):
+            raise ValueError("two funds with the same id")
+        mix = {k: f[k] for k in MIX}
+        prev = old.get(f["id"])
+        updated = prev.get("updated") or today if prev and all(prev.get(k) == mix[k] for k in MIX) else today
+        funds.append({"id": f["id"], "name": name, **mix, "updated": updated})
+    fund_ids = {f["id"] for f in funds}
+
+    accounts_in = body.get("accounts", {})
+    if not isinstance(accounts_in, dict):
+        raise ValueError("bad accounts")
+    accounts = {}
+    for acct, h in accounts_in.items():
+        if acct not in account_ids:
+            raise ValueError("unknown account")
+        if not isinstance(h, dict) or set(h) != {"date", "lines"}:
+            raise ValueError("bad holdings")
+        if not isinstance(h["date"], str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", h["date"]):
+            raise ValueError("bad holdings date")
+        lines = h["lines"]
+        if not isinstance(lines, list) or len(lines) > MAX_LINES:
+            raise ValueError("bad holdings")
+        clean = []
+        for line in lines:
+            if not isinstance(line, dict) or set(line) != {"fund", "cents"} or line["fund"] not in fund_ids:
+                raise ValueError("a holding names a fund that isn't in the list")
+            c = line["cents"]
+            if not isinstance(c, int) or isinstance(c, bool) or not 0 < c <= 10**13:
+                raise ValueError("each holding needs an amount above zero")
+            clean.append({"fund": line["fund"], "cents": c})
+        if clean:
+            accounts[acct] = {"date": h["date"], "lines": clean}
+
+    target = body.get("target")
+    if target is not None:
+        if (
+            not isinstance(target, dict)
+            or set(target) != {"stocks", "intl"}
+            or not all(_pct(v) for v in target.values())
+        ):
+            raise ValueError("the target is two percentages")
+        target = {"stocks": target["stocks"], "intl": target["intl"]}
+    return {"funds": funds, "accounts": accounts, "target": target}
+
+
+def read_holdings(root, account_ids):
+    """What's saved, less anything that no longer checks out (an account deleted since, say)."""
+    data = read_json(desktop_file(root, "holdings.json"))
+    try:
+        return clean_holdings(
+            {**data, "accounts": {k: v for k, v in data.get("accounts", {}).items() if k in account_ids}},
+            account_ids,
+            before=data,
+        )
+    except (ValueError, AttributeError, TypeError, KeyError):
+        return {"funds": [], "accounts": {}, "target": None}
+
+
+def save_holdings(root, body):
+    account_ids = {a["id"] for a in balances.read_accounts(desktop_file(root, "accounts.json")).get("accounts", [])}
+    before = read_json(desktop_file(root, "holdings.json"))
+    if not isinstance(before.get("funds"), list) or not all(
+        isinstance(f, dict) and isinstance(f.get("id"), str) for f in before["funds"]
+    ):
+        before = {}
+    holdings = clean_holdings(body, account_ids, before=before)
+    write_json(desktop_file(root, "holdings.json"), holdings)
+    return holdings
 
 
 # The numbers typed into "Where this is heading", as typed: {"age": "38", "retireAge": "65", ...}.
@@ -1093,6 +1201,7 @@ class Handler(SimpleHTTPRequestHandler):
             "/api/worth": lambda b: change_worth(self.root, b),
             "/api/added": lambda b: change_added(self.root, b),
             "/api/projection": lambda b: save_projection(self.root, b),
+            "/api/holdings": lambda b: save_holdings(self.root, b),
             "/api/budgets": lambda b: save_budgets(self.root, b.get("budgets")),
             "/api/app/budgets": lambda _b: send_budgets(self.root),
         }
@@ -1111,7 +1220,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_json(
             200,
             result
-            if self.path in ("/api/export", "/api/app/send", "/api/app/budgets", "/api/worth", "/api/projection")
+            if self.path
+            in ("/api/export", "/api/app/send", "/api/app/budgets", "/api/worth", "/api/projection", "/api/holdings")
             else load(self.root),
         )
 

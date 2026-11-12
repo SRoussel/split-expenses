@@ -968,3 +968,67 @@ class OpenPageTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HoldingsTest(unittest.TestCase):
+    """What the investment accounts hold: funds, their mix, and dollars per fund."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        write(self.root, "personal_transactions.csv", [["2026-03-01", "10.00", "A", "dining"]], 300)
+        insights.change_worth(self.root, {"op": "add", "name": "401k", "type": "retirement", "owner": "me"})
+        self.acct = insights.worth(self.root)["accounts"][0]["id"]
+        self.fund = {"id": "vti", "name": "  Total   US ", "us": 100, "intl": 0, "bonds": 0, "cash": 0}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def doc(self, **kw):
+        return {
+            "funds": [self.fund],
+            "accounts": {self.acct: {"date": "2026-11-01", "lines": [{"fund": "vti", "cents": 500000}]}},
+            "target": {"stocks": 80, "intl": 30},
+            **kw,
+        }
+
+    def test_saved_and_shown_with_net_worth(self):
+        saved = insights.save_holdings(self.root, self.doc())
+        self.assertEqual(saved["funds"][0]["name"], "Total US")
+        self.assertRegex(saved["funds"][0]["updated"], r"\d{4}-\d{2}-\d{2}")
+        self.assertEqual(insights.worth(self.root)["holdings"], saved)
+
+    def test_updated_moves_only_when_the_mix_changes(self):
+        before = {"funds": [{**self.fund, "updated": "2025-01-01"}]}
+        same = insights.clean_holdings(self.doc(), {self.acct}, before=before, today="2026-11-12")
+        self.assertEqual(same["funds"][0]["updated"], "2025-01-01")
+        moved = insights.clean_holdings(
+            self.doc(funds=[{**self.fund, "us": 90, "bonds": 10}]), {self.acct}, before=before, today="2026-11-12"
+        )
+        self.assertEqual(moved["funds"][0]["updated"], "2026-11-12")
+
+    def test_bad_documents_are_refused(self):
+        line = {"fund": "vti", "cents": 1}
+        bad = [
+            self.doc(funds=[{**self.fund, "us": 90}]),  # adds to 90
+            self.doc(funds=[{**self.fund, "name": " "}]),
+            self.doc(funds=[{**self.fund, "id": "a b"}]),
+            self.doc(funds=[self.fund, self.fund]),
+            self.doc(accounts={"nope": {"date": "2026-11-01", "lines": [line]}}),
+            self.doc(accounts={self.acct: {"date": "soon", "lines": [line]}}),
+            self.doc(accounts={self.acct: {"date": "2026-11-01", "lines": [{"fund": "other", "cents": 1}]}}),
+            self.doc(accounts={self.acct: {"date": "2026-11-01", "lines": [{"fund": "vti", "cents": 0}]}}),
+            self.doc(accounts={self.acct: {"date": "2026-11-01", "lines": [{"fund": "vti", "cents": 1.5}]}}),
+            self.doc(target={"stocks": 120, "intl": 0}),
+            self.doc(target={"stocks": 80}),
+            {**self.doc(), "extra": 1},
+        ]
+        for body in bad:
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                insights.save_holdings(self.root, body)
+
+    def test_a_deleted_account_drops_out(self):
+        insights.save_holdings(self.root, self.doc())
+        insights.change_worth(self.root, {"op": "delete", "id": self.acct})
+        h = insights.worth(self.root)["holdings"]
+        self.assertEqual((h["accounts"], [f["id"] for f in h["funds"]]), ({}, ["vti"]))

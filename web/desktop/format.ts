@@ -44,3 +44,11 @@ export function rangeLabel(from: string, to: string): string {
 export const categoryLabel = (c: string) => c.charAt(0).toUpperCase() + c.slice(1);
 
 export const personLabel = (p: string, me: string) => (p === me ? "You" : p.charAt(0).toUpperCase() + p.slice(1));
+
+/** "12,345.67" -> cents; "" -> null; anything else -> undefined. */
+export function parseMoney(text: string): number | null | undefined {
+  const s = text.replace(/[$,\s]/g, "");
+  if (!s) return null;
+  if (!/^-?\d+(\.\d{1,2})?$/.test(s)) return undefined;
+  return Math.round(Number(s) * 100);
+}

@@ -578,6 +578,120 @@ export interface Worth {
   me: string;
   /** The numbers typed into the projection, as typed. */
   projection?: Record<string, string>;
+  /** What the investment and retirement accounts hold, typed in. */
+  holdings?: Holdings;
+}
+
+// ---------------------------------------------------------------------------
+// Holdings: what the investment and retirement accounts are in
+// ---------------------------------------------------------------------------
+
+/** What a fund is made of, in percent: US stocks, international stocks, bonds, cash. */
+export const ASSET_CLASSES = ["us", "intl", "bonds", "cash"] as const;
+export type AssetClass = (typeof ASSET_CLASSES)[number];
+export interface Fund extends Record<AssetClass, number> {
+  id: string;
+  name: string;
+  /** When its mix last changed. */
+  updated: string;
+}
+export interface Holdings {
+  funds: Fund[];
+  /** Dollars per fund in an account, as of a day. */
+  accounts: Record<string, { date: string; lines: { fund: string; cents: number }[] }>;
+  /** Percent in stocks, and percent of the stocks that's international. */
+  target: { stocks: number; intl: number } | null;
+}
+/** Cents in each class, plus what's in accounts with no holdings entered. */
+export type Mix = Record<AssetClass | "unknown", number>;
+const emptyMix = (): Mix => ({ us: 0, intl: 0, bonds: 0, cash: 0, unknown: 0 });
+
+/** Accounts whose money is invested: investment and retirement, still open. */
+export function investable(worth: Worth): Account[] {
+  return worth.accounts.filter((a) => !a.closed && ["invested", "retirement"].includes(worth.types[a.type]?.group));
+}
+
+/**
+ * Each investable account's latest balance split by asset class. The dollars typed in for its
+ * funds give the proportions, which are applied to the latest balance, so the mix stays right
+ * as balances come in from statements. An account with nothing entered counts as "unknown".
+ */
+export function allocation(worth: Worth, owner: string | null = null) {
+  const h = worth.holdings ?? { funds: [], accounts: {}, target: null };
+  const funds = new Map(h.funds.map((f) => [f.id, f]));
+  const accounts = investable(worth)
+    .filter((a) => !owner || a.owner === owner)
+    .map((a) => {
+      const last = pointsFor(a, worth).at(-1);
+      const balance = Math.max(0, last?.cents ?? 0);
+      const held = h.accounts[a.id];
+      const heldCents = held ? held.lines.reduce((n, l) => n + l.cents, 0) : 0;
+      const mix = emptyMix();
+      if (held && heldCents > 0) {
+        for (const l of held.lines) {
+          const f = funds.get(l.fund);
+          if (!f) continue;
+          for (const c of ASSET_CLASSES) mix[c] += (balance * l.cents * f[c]) / heldCents / 100;
+        }
+      } else mix.unknown = balance;
+      return {
+        account: a,
+        balance,
+        balanceDate: last?.date ?? null,
+        held: held ? { ...held, cents: heldCents } : null,
+        mix,
+      };
+    });
+  const total = emptyMix();
+  for (const a of accounts) for (const k of Object.keys(total) as (keyof Mix)[]) total[k] += a.mix[k];
+  return { accounts, total };
+}
+
+export const mixTotal = (m: Mix) => m.us + m.intl + m.bonds + m.cash + m.unknown;
+
+/** The three things a target sets: US stocks, international stocks, and bonds with cash. */
+export type Bucket = "us" | "intl" | "safe";
+export const BUCKETS: Bucket[] = ["us", "intl", "safe"];
+
+/**
+ * How far the known part of a mix is from the target, and what new money would close the gap
+ * without selling anything: enough that every bucket reaches its share, put into the ones
+ * that are short. `newMoney` is null when a bucket the target sets to 0% has money in it,
+ * since only selling can fix that.
+ */
+export function towardTarget(m: Mix, target: { stocks: number; intl: number }) {
+  const known = m.us + m.intl + m.bonds + m.cash;
+  const have: Record<Bucket, number> = { us: m.us, intl: m.intl, safe: m.bonds + m.cash };
+  const s = target.stocks / 100;
+  const i = target.intl / 100;
+  const want: Record<Bucket, number> = { us: s * (1 - i), intl: s * i, safe: 1 - s };
+  const share = (b: Bucket) => (known > 0 ? have[b] / known : 0);
+  const off = Object.fromEntries(BUCKETS.map((b) => [b, want[b] * known - have[b]])) as Record<Bucket, number>;
+  let newMoney: { total: number; by: Record<Bucket, number> } | null = null;
+  if (known > 0 && BUCKETS.every((b) => want[b] > 0 || have[b] < 0.5)) {
+    const n = Math.max(known, ...BUCKETS.filter((b) => want[b] > 0).map((b) => have[b] / want[b]));
+    const by = Object.fromEntries(BUCKETS.map((b) => [b, Math.max(0, want[b] * n - have[b])])) as Record<
+      Bucket,
+      number
+    >;
+    newMoney = { total: n - known, by };
+  }
+  return {
+    known,
+    share: Object.fromEntries(BUCKETS.map((b) => [b, share(b)])) as Record<Bucket, number>,
+    want,
+    off,
+    newMoney,
+  };
+}
+
+/** Funds already held that are mostly in a bucket (80% or more), most held first. */
+export function fundsFor(bucket: Bucket, h: Holdings): Fund[] {
+  const held = new Map<string, number>();
+  for (const a of Object.values(h.accounts))
+    for (const l of a.lines) held.set(l.fund, (held.get(l.fund) ?? 0) + l.cents);
+  const part = (f: Fund) => (bucket === "safe" ? f.bonds + f.cash : f[bucket]);
+  return h.funds.filter((f) => held.has(f.id) && part(f) >= 80).sort((a, b) => held.get(b.id)! - held.get(a.id)!);
 }
 export interface Point extends Balance {
   from: "typed" | "statement";

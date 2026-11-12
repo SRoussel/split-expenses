@@ -21,6 +21,9 @@ import {
   unlinked,
   worthByMonth,
   latestNetWorth,
+  allocation,
+  fundsFor,
+  towardTarget,
   worthMonths,
   withoutHome,
   type Worth,
@@ -453,4 +456,83 @@ test("budgets: this month against the budget, the year's average, and months ove
   );
   assert.equal(suggestBudget(53334), 54000);
   assert.equal(suggestBudget(0), 0);
+});
+
+test("holdings: dollars per fund give each account's mix, applied to its latest balance", () => {
+  const worth: Worth = {
+    me: "me",
+    people: ["me", "jordan"],
+    types: {
+      checking: { group: "cash", debt: false },
+      investment: { group: "invested", debt: false },
+      retirement: { group: "retirement", debt: false },
+    },
+    accounts: [
+      { id: "chk", name: "Checking", owner: "me", type: "checking", match: null, closed: false },
+      { id: "ira", name: "IRA", owner: "me", type: "retirement", match: null, closed: false },
+      { id: "brk", name: "Brokerage", owner: "jordan", type: "investment", match: null, closed: false },
+      { id: "old", name: "Old 401k", owner: "me", type: "retirement", match: null, closed: true },
+    ],
+    problems: [],
+    found: [],
+    balances: [
+      { account: "chk", date: "2026-10-31", cents: 1_000_000 },
+      { account: "ira", date: "2026-09-30", cents: 50_000_00 },
+      { account: "ira", date: "2026-10-31", cents: 100_000_00 }, // doubled since the holdings were typed
+      { account: "brk", date: "2026-10-31", cents: 20_000_00 },
+      { account: "old", date: "2026-10-31", cents: 1 },
+    ],
+    holdings: {
+      funds: [
+        { id: "td", name: "Target 2055", us: 54, intl: 36, bonds: 9, cash: 1, updated: "2026-09-30" },
+        { id: "bnd", name: "Bonds", us: 0, intl: 0, bonds: 100, cash: 0, updated: "2026-09-30" },
+      ],
+      accounts: {
+        ira: {
+          date: "2026-09-30",
+          lines: [
+            { fund: "td", cents: 40_000_00 },
+            { fund: "bnd", cents: 10_000_00 },
+          ],
+        },
+      },
+      target: { stocks: 80, intl: 30 },
+    },
+  };
+  const { accounts, total } = allocation(worth);
+  assert.deepEqual(
+    accounts.map((a) => a.account.id),
+    ["ira", "brk"],
+    "investment and retirement accounts, open ones",
+  );
+  const ira = accounts[0].mix;
+  // 80% target-date and 20% bonds, of $100,000.
+  assert.deepEqual(Object.fromEntries(Object.entries(ira).map(([k, v]) => [k, Math.round(v)])), {
+    us: 43_200_00,
+    intl: 28_800_00,
+    bonds: 27_200_00,
+    cash: 800_00,
+    unknown: 0,
+  });
+  assert.equal(total.unknown, 20_000_00, "the brokerage has nothing entered");
+  assert.equal(allocation(worth, "jordan").accounts.length, 1);
+
+  // Known: $100,000 at 43.2 / 28.8 / 28 against 80% stocks, 30% of them international (56 / 24 / 20).
+  const t = towardTarget(total, worth.holdings!.target!);
+  assert.equal(t.known, 100_000_00);
+  assert.equal(Math.round(t.share.safe * 1000), 280);
+  assert.equal(Math.round(t.off.us), 12_800_00, "US stocks are short");
+  assert.equal(Math.round(t.off.safe), -8_000_00, "bonds and cash are over");
+  // Without selling: bonds and cash are 28% but should be 20%, so the total has to reach $140,000.
+  assert.equal(Math.round(t.newMoney!.total), 40_000_00);
+  assert.equal(Math.round(t.newMoney!.by.us), 35_200_00);
+  assert.equal(Math.round(t.newMoney!.by.intl), 4_800_00);
+  assert.equal(Math.round(t.newMoney!.by.safe), 0);
+  assert.equal(towardTarget(total, { stocks: 100, intl: 30 }).newMoney, null, "0% bonds needs selling");
+
+  assert.deepEqual(
+    fundsFor("safe", worth.holdings!).map((f) => f.id),
+    ["bnd"],
+  );
+  assert.deepEqual(fundsFor("us", worth.holdings!), [], "no fund is mostly US stocks");
 });

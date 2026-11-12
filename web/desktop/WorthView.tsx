@@ -2,10 +2,12 @@
 // keep. Balances come from statements (matched by an account's last four digits) or are
 // typed in, for accounts with no statements here. Everything stays in desktop-data/.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  allocation,
   ASSET_GROUPS,
   balanceAt,
+  mixTotal,
   monthOf,
   monthRange,
   pointsFor,
@@ -16,11 +18,14 @@ import {
   worthMonths,
   withoutHome,
   type Account,
+  type Holdings as HoldingsDoc,
   type Txn,
   type Worth,
 } from "./analytics";
 import Lede, { Fig } from "./Lede";
-import { dayLabel, money, moneyRound, monthName, percent, personLabel } from "./format";
+import { dayLabel, money, moneyRound, monthName, parseMoney, percent, personLabel } from "./format";
+import Holdings from "./Holdings";
+import { useModal } from "./useModal";
 import { Sparkline } from "./MonthChart";
 import Projection from "./Projection";
 import WorthChart, { GROUP_LABEL } from "./WorthChart";
@@ -44,14 +49,6 @@ const KIND_DEFAULT = {
 };
 const STALE_DAYS = 45;
 const longDay = (d: string) => `${dayLabel(d)}, ${d.slice(0, 4)}`;
-
-/** "12,345.67" -> cents; "" -> null; anything else -> undefined. */
-function parseMoney(text: string): number | null | undefined {
-  const s = text.replace(/[$,\s]/g, "");
-  if (!s) return null;
-  if (!/^-?\d+(\.\d{1,2})?$/.test(s)) return undefined;
-  return Math.round(Number(s) * 100);
-}
 
 type Editing = { account?: Account; prefill?: Partial<Account> } | null;
 
@@ -97,6 +94,15 @@ export default function WorthView({ txns, income }: { txns: Txn[]; income: strin
     () => new Set(txns.map((t) => monthOf(t.date)).filter((m) => yearOfTxns.includes(m))).size,
     [txns, yearOfTxns.join()], // eslint-disable-line react-hooks/exhaustive-deps
   );
+
+  // Of the invested money, how much is in stocks, from what the funds hold. Anything with
+  // nothing entered counts as stocks, as it did before holdings.
+  const investedInStocks = useMemo(() => {
+    if (!worth) return 1;
+    const m = allocation(worth).total;
+    const t = mixTotal(m);
+    return t > 0 ? (m.us + m.intl + m.unknown) / t : 1;
+  }, [worth]);
 
   if (error) return <p className="warn">{error}</p>;
   if (!worth) return <p className="muted">Reading balances from your statements…</p>;
@@ -213,13 +219,30 @@ export default function WorthView({ txns, income }: { txns: Txn[]; income: strin
             </section>
           )}
 
+          <Holdings
+            worth={worth}
+            owner={owner}
+            who={who}
+            onSave={async (holdings) => {
+              const r = await fetch("/api/holdings", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(holdings),
+              });
+              const data = await r.json().catch(() => null);
+              if (!r.ok) throw new Error(data?.error ?? `Couldn't save (the server said ${r.status}).`);
+              setWorth({ ...worth, holdings: data as HoldingsDoc });
+            }}
+          />
+
           {now && (
             <Projection
               start={now.groups.cash + now.groups.invested + now.groups.retirement - (now.groups.debt - now.mortgage)}
               stockShare={
                 now.groups.cash + now.groups.invested + now.groups.retirement > 0
-                  ? (now.groups.invested + now.groups.retirement) /
-                    (now.groups.cash + now.groups.invested + now.groups.retirement)
+                  ? ((now.groups.invested + now.groups.retirement) /
+                      (now.groups.cash + now.groups.invested + now.groups.retirement)) *
+                    investedInStocks
                   : 0.8
               }
               pretaxShare={
@@ -365,16 +388,6 @@ export default function WorthView({ txns, income }: { txns: Txn[]; income: strin
       {updating && <BalancesDialog worth={worth} who={who} onSave={change} onClose={() => setUpdating(false)} />}
     </>
   );
-}
-
-function useModal() {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    d?.showModal();
-    return () => d?.close();
-  }, []);
-  return ref;
 }
 
 function AccountDialog({
