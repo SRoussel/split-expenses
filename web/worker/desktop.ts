@@ -35,7 +35,7 @@ async function requireKey(request: Request, env: Env) {
 /** Who's in the household (and their default shares), and every statement upload so far. */
 export async function desktopHousehold(request: Request, env: Env): Promise<Response> {
   const { userId, household_id } = await requireKey(request, env);
-  const [members, batches, sharedOnly] = await env.DB.batch([
+  const [members, batches, sharedOnly, opening] = await env.DB.batch([
     env.DB.prepare("SELECT user_id, display_name, share_pct FROM members WHERE household_id = ?").bind(household_id),
     env.DB.prepare(
       `SELECT b.id, b.person_id, b.name, b.start_date AS start, b.end_date AS end, b.created_at,
@@ -53,10 +53,15 @@ export async function desktopHousehold(request: Request, env: Env): Promise<Resp
          AND e.upload_of IS NULL -- a split that came with another upload
        GROUP BY e.id ORDER BY start`,
     ).bind(household_id),
+    // The starting balance covers what was owed before its date.
+    env.DB.prepare(
+      "SELECT entry_date FROM entries WHERE household_id = ? AND kind = 'opening' AND voided_at IS NULL",
+    ).bind(household_id),
   ]);
   return json({
     me: userId,
     members: members.results,
+    balance_starts: (opening.results[0] as { entry_date: string } | undefined)?.entry_date ?? null,
     uploads: [...batches.results, ...sharedOnly.results].map((u) => ({
       ...(u as Record<string, unknown>),
       has_shared: Boolean((u as { has_shared: number }).has_shared),

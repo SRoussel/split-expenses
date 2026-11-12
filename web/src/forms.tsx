@@ -346,16 +346,18 @@ export function OpeningForm({ me, partner, save, onSaved, initial }: EntryFormPr
     initial && initial.payer_id !== me.user_id ? "i-owe" : "partner-owes",
   );
   const [amount, setAmount] = useState(initial ? dollarsText(initial.amount_cents) : "");
+  const [date, setDate] = useState(initial?.entry_date ?? todayLocal());
   const { busy, error, setError, run } = useSubmit(onSaved);
   const cents = parseDollars(amount);
 
   function submit(e: FormEvent) {
     e.preventDefault();
     if (cents === null) return setError("Enter an amount greater than zero.");
+    if (!date) return setError("Choose the day it starts.");
     void run(() =>
       save({
         kind: "opening",
-        entry_date: initial?.entry_date ?? todayLocal(),
+        entry_date: date,
         name: "Starting balance",
         amount_cents: cents,
         payer_id: who === "partner-owes" ? me.user_id : partner.user_id,
@@ -380,6 +382,14 @@ export function OpeningForm({ me, partner, save, onSaved, initial }: EntryFormPr
         Amount
         <MoneyInput value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus={!initial} />
       </label>
+      <label>
+        Starts on
+        <input type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
+      </label>
+      <p className="muted small">
+        What was owed before this day. Shared expenses from statements before it are already in this, so imports leave
+        them out.
+      </p>
       <ErrorText message={error} />
       <button className="primary" disabled={busy}>
         {busy ? "Saving…" : initial ? "Save changes" : "Save starting balance"}

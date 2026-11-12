@@ -223,6 +223,11 @@ export interface ImportSummary {
   name: string; // "Expenses mm/dd/yy-mm/dd/yy"
   start: string; // YYYY-MM-DD
   end: string; // YYYY-MM-DD
+  /**
+   * The earliest day the shared parts can hold: `start`, or later when the desktop page kept
+   * shared expenses before the app's starting balance out.
+   */
+  sharedFrom: string;
   shared: { count: number; totalCents: number; months: MonthTotals } | null;
   personal: { count: number; months: MonthTotals } | null;
   /**
@@ -344,6 +349,7 @@ export function parseSummary(text: string): ImportSummary {
       name,
       start,
       end,
+      sharedFrom: start,
       shared: { count: data.count as number, totalCents: total as number, months },
       personal: null,
       splits: [],
@@ -354,9 +360,24 @@ export function parseSummary(text: string): ImportSummary {
 
   onlyKeys(
     data,
-    ["format", "version", "name", "start", "end", "shared", "personal", "splits", "budgets", "net_worth"],
+    [
+      "format",
+      "version",
+      "name",
+      "start",
+      "end",
+      "shared_from",
+      "shared",
+      "personal",
+      "splits",
+      "budgets",
+      "net_worth",
+    ],
     "",
   );
+  const sharedFrom = data.shared_from === undefined ? start : data.shared_from;
+  if (!isDay(sharedFrom) || sharedFrom < start || sharedFrom > end)
+    throw new Error("The summary's dates aren't valid.");
   let shared: ImportSummary["shared"] = null;
   let personal: ImportSummary["personal"] = null;
   if (data.shared !== undefined) {
@@ -429,7 +450,7 @@ export function parseSummary(text: string): ImportSummary {
       previous_cents: (n.previous_cents as number | null) ?? null,
     };
   }
-  return { name, start, end, shared, personal, splits, budgets, netWorth };
+  return { name, start, end, sharedFrom, shared, personal, splits, budgets, netWorth };
 }
 
 /** Totals per category across all months. */

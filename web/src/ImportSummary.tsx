@@ -104,6 +104,10 @@ export default function ImportSummary({
   const doSplits = Boolean(summary?.splits.length && includeSplits);
   const ownerId = owner === "me" ? me.user_id : partner.user_id;
   const duplicate = doShared && entries.some((e) => !e.voided_at && e.name === name.trim());
+  // Shared expenses before the starting balance are already in it.
+  const balanceStarts = entries.find((e) => e.kind === "opening" && !e.voided_at)?.entry_date ?? null;
+  const tooEarly = Boolean(summary && balanceStarts && summary.sharedFrom < balanceStarts);
+  const early = tooEarly && (doShared || doSplits);
   const owed =
     summary?.shared && payerShare !== null ? owedCents("expense", summary.shared.totalCents, payerShare) : null;
 
@@ -120,6 +124,7 @@ export default function ImportSummary({
     if (!doShared && !doPersonal && !doSplits) return setError("Choose at least one part to import.");
     if (doShared && payerShare === null) return setError(SHARE_ERROR);
     if (duplicate) return setError("There's already an entry with that name. Change the name to add it anyway.");
+    if (early) return setError("The shared part reaches back before the starting balance. Untick it, or export again.");
     setBusy(true);
     setError(null);
     try {
@@ -169,6 +174,15 @@ export default function ImportSummary({
           <p className="muted small">
             {summary.name} · {shortDate(summary.start)} – {shortDate(summary.end)}
           </p>
+
+          {tooEarly && (summary.shared || summary.splits.length > 0) && (
+            <p className="notice">
+              The shared expenses here go back to {shortDate(summary.sharedFrom)}, before the starting balance (
+              {shortDate(balanceStarts!)}), which already covers what was owed then, so they&apos;d count twice. On the
+              desktop page, export again: with the app connected it leaves those out by itself, or start the dates on{" "}
+              {shortDate(balanceStarts!)}. Or untick the shared parts to bring just the spending.
+            </p>
+          )}
 
           {summary.shared && (
             <div className="card stack">
@@ -296,7 +310,7 @@ export default function ImportSummary({
               to add it anyway.
             </p>
           )}
-          <button className="primary" disabled={busy || duplicate} onClick={() => void save()}>
+          <button className="primary" disabled={busy || duplicate || early} onClick={() => void save()}>
             {busy ? "Saving…" : "Import"}
           </button>
         </>

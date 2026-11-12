@@ -35,7 +35,16 @@ interface AppUpload {
   person: "me" | "partner";
   has_shared: boolean;
 }
-type AppStatus = { connected: false } | { connected: true; url: string; uploads?: AppUpload[]; error?: string };
+type AppStatus =
+  | { connected: false }
+  | {
+      connected: true;
+      url: string;
+      uploads?: AppUpload[];
+      /** The day the app's starting balance starts: shared expenses before it are already in it. */
+      balance_starts?: string | null;
+      error?: string;
+    };
 
 /** One person's part of the export, as their section reports it; null when it's left out. */
 interface Plan {
@@ -44,6 +53,8 @@ interface Plan {
   end: string;
   personal: boolean;
   name: string | null;
+  /** Shared expenses before this day stay out (the app's starting balance has them). */
+  sharedFrom: string | null;
   replace: string[];
   /** What it overlaps among what this computer has sent (for a saved file's warning). */
   overlaps: Data["sent"];
@@ -122,6 +133,7 @@ export default function ExportDialog({
       .catch(() => setApp({ connected: false }));
   }, []);
   const live = app?.connected && !app.error && app.uploads ? app.uploads : null;
+  const balanceStarts = (app?.connected && !app.error && app.balance_starts) || null;
 
   const onPlan = useCallback((person: string, plan: Plan | null) => {
     setPlans((prev) => (JSON.stringify(prev[person]) === JSON.stringify(plan) ? prev : { ...prev, [person]: plan }));
@@ -139,6 +151,7 @@ export default function ExportDialog({
         end: plan.end,
         personal: plan.personal,
         name: plan.name,
+        shared_from: plan.sharedFrom,
         net_worth: netWorth,
         ...extra,
       }),
@@ -271,6 +284,7 @@ export default function ExportDialog({
               person={p}
               solo={people.length === 1}
               inApp={live ? live.filter((u) => u.person === (p === me ? "me" : "partner")) : null}
+              balanceStarts={balanceStarts}
               onPlan={onPlan}
             />
           ))}
@@ -326,6 +340,7 @@ function PersonPart({
   person,
   solo,
   inApp,
+  balanceStarts,
   onPlan,
 }: {
   data: Data;
@@ -333,6 +348,7 @@ function PersonPart({
   /** The only person: no checkbox to leave them out. */
   solo: boolean;
   inApp: AppUpload[] | null;
+  balanceStarts: string | null;
   onPlan: (person: string, plan: Plan | null) => void;
 }) {
   const { me, income } = data;
@@ -360,7 +376,10 @@ function PersonPart({
     () => data.transactions.filter((t) => t.person === person && t.date >= range.from && t.date <= range.to),
     [data.transactions, person, range],
   );
-  const shared = picked.filter((t) => t.kind === "shared");
+  // Shared expenses before the app's starting balance are already in it, so they stay out.
+  const sharedFrom = balanceStarts && balanceStarts > range.from ? balanceStarts : null;
+  const shared = picked.filter((t) => t.kind === "shared" && (!sharedFrom || t.date >= sharedFrom));
+  const leftOut = sharedFrom ? picked.filter((t) => t.kind === "shared" && t.date < sharedFrom) : [];
   const mine = personal ? picked.filter((t) => t.kind === "personal") : [];
   const sum = (rows: Txn[]) => rows.reduce((n, t) => n + t.cents, 0);
   const sharedTotal = sum(shared);
@@ -390,6 +409,7 @@ function PersonPart({
             end: range.to,
             personal,
             name: name.trim() || null,
+            sharedFrom,
             replace: appOverlaps.filter((u) => replace.has(u.id)).map((u) => u.id),
             overlaps,
             ok: !nothing && !tooLong && range.from <= range.to,
@@ -491,6 +511,14 @@ function PersonPart({
                 </p>
               )}
             </>
+          )}
+
+          {leftOut.length > 0 && (
+            <p className="hint">
+              Leaves out {leftOut.length} shared {leftOut.length === 1 ? "expense" : "expenses"} (
+              {moneyRound(sum(leftOut))}) from before {longDay(sharedFrom!)}, when the app&apos;s starting balance
+              starts: it already covers them. Personal spending still goes.
+            </p>
           )}
 
           <label className="check-row">

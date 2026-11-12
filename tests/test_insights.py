@@ -824,6 +824,19 @@ class SplitTest(unittest.TestCase):
         self.assertNotIn("shared", s)
         self.assertEqual([g["share_pct"] for g in s["splits"]], [60])
 
+    def test_shared_before_the_starting_balance_stays_out(self):
+        self.split("CAFE2026-03-02", 70)
+        self.split("CAFE2026-04-01", 70)
+        self.split("GROCER2026-03-01", None, category="groceries", kind="personal")
+        s = insights.build_summary(load(self.root)["transactions"], shared_from="2026-03-03")
+        self.assertEqual(s["shared"]["months"], {"2026-03": {"household": 4000}})
+        self.assertEqual(s["splits"][0]["months"], {"2026-04": {"dining": 2000}})
+        self.assertEqual(s["personal"]["months"], {"2026-03": {"groceries": 10000}}, "personal still goes")
+        self.assertEqual((s["start"], s["shared_from"]), ("2026-03-01", "2026-03-03"))
+        late = insights.build_summary(load(self.root)["transactions"], shared_from="2026-05-01")
+        self.assertEqual([k for k in ("shared", "splits", "shared_from") if k in late], [], "just personal")
+        self.assertNotIn("shared_from", insights.build_summary(load(self.root)["transactions"]))
+
 
 class AddedTest(unittest.TestCase):
     def setUp(self):

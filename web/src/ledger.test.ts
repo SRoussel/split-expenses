@@ -131,6 +131,15 @@ test("parseSummary reads what `split-ledger summarize` writes (v2)", () => {
   });
 });
 
+test("parseSummary: shared_from says how far back the shared parts go", () => {
+  const v2 = JSON.parse(fixture("expected_summary_v2.json"));
+  assert.equal(parseSummary(JSON.stringify(v2)).sharedFrom, v2.start, "the start, when it isn't said");
+  assert.equal(parseSummary(JSON.stringify({ ...v2, shared_from: "2026-01-20" })).sharedFrom, "2026-01-20");
+  for (const bad of ["2026-01-01", "2026-03-01", "soon"]) {
+    assert.throws(() => parseSummary(JSON.stringify({ ...v2, shared_from: bad })), /dates/, bad);
+  }
+});
+
 test("parseSummary still reads version 1 files (shared totals only)", () => {
   const s = parseSummary(fixture("expected_summary_v1.json"));
   assert.equal(s.personal, null);

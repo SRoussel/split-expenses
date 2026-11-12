@@ -536,8 +536,12 @@ def sent(root):
     return sorted(out, key=lambda e: e["end"], reverse=True)
 
 
-def build_summary(txns, name=None, personal=True):
-    """A split_summary.json (version 2) from transactions, exactly as split-ledger writes it."""
+def build_summary(txns, name=None, personal=True, shared_from=None):
+    """A split_summary.json (version 2) from transactions, exactly as split-ledger writes it.
+
+    shared_from: the day the app's starting balance starts. Shared expenses before it are
+    already in that balance, so they stay out; personal spending still goes.
+    """
 
     def months(rows):
         by = {}
@@ -547,13 +551,14 @@ def build_summary(txns, name=None, personal=True):
         return {m: dict(sorted(c.items())) for m, c in sorted(by.items())}
 
     # Shared at your usual split goes in "shared"; shared at its own split, in one group per split.
-    shared = [t for t in txns if t["kind"] == "shared" and t.get("share") is None]
+    owed = [t for t in txns if t["kind"] == "shared" and (not shared_from or t["date"] >= shared_from)]
+    shared = [t for t in owed if t.get("share") is None]
     mine = [t for t in txns if t["kind"] == "personal"] if personal else []
     if shared and sum(t["cents"] for t in shared) <= 0:
         shared = []  # returns only: nothing for the ledger
     groups = {}
-    for t in txns:
-        if t["kind"] == "shared" and t.get("share") is not None:
+    for t in owed:
+        if t.get("share") is not None:
             groups.setdefault(t["share"], []).append(t)
     splits = [
         {"share_pct": pct, "count": len(rows), "total_cents": sum(t["cents"] for t in rows), "months": months(rows)}
@@ -584,6 +589,8 @@ def build_summary(txns, name=None, personal=True):
         summary["personal"] = {"count": len(mine), "months": mine_months}
     if splits:
         summary["splits"] = splits  # share_pct: the share of whoever's statement it is (they paid)
+    if shared_from and shared_from > start and (shared or splits):
+        summary["shared_from"] = shared_from  # the shared parts start no earlier than this
     return summary
 
 
@@ -597,6 +604,11 @@ def summary_for(root, body):
             raise ValueError("dates must look like 2026-01-31")
     if start > end:
         raise ValueError("the start date is after the end date")
+    shared_from = body.get("shared_from")
+    if shared_from is not None and (
+        not isinstance(shared_from, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", shared_from)
+    ):
+        raise ValueError("bad starting balance date")
     name = body.get("name")
     if name is not None:
         if not isinstance(name, str):
@@ -606,7 +618,7 @@ def summary_for(root, body):
     if not any(t["person"] == person for t in everything):
         raise ValueError("unknown person")
     txns = [t for t in everything if t["person"] == person and start <= t["date"] <= end]
-    summary = build_summary(txns, name, personal=body.get("personal", True) is not False)
+    summary = build_summary(txns, name, personal=body.get("personal", True) is not False, shared_from=shared_from)
     budgets = budgets_to_send(root)
     if budgets is not None:
         summary["budgets"] = budgets
@@ -750,7 +762,13 @@ def app_status(root):
         for u in household.get("uploads", [])
         if isinstance(u, dict) and people.get(u.get("person_id"))
     ]
-    return {"connected": True, "url": cfg["url"], "uploads": uploads}
+    starts = household.get("balance_starts")
+    return {
+        "connected": True,
+        "url": cfg["url"],
+        "uploads": uploads,
+        "balance_starts": starts if isinstance(starts, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", starts) else None,
+    }
 
 
 def people_in_app(household):

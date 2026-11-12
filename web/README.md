@@ -143,7 +143,7 @@ Do this right after the first deploy.
 1. One of you opens the app, creates an account, enters a name and taps **Start ledger**.
 2. The app shows an invite code. Send it to your partner.
 3. Your partner creates an account, enters their name, and joins with the code.
-4. If someone already owes the other, open **More > Set starting balance**.
+4. If someone already owes the other, open **More > Set starting balance**. Its "Starts on" day is where it hands over: it's what was owed before that day, so shared expenses from statements before it are left out of imports. I use it when moving over from Splitwise: I pick a day, work out what Splitwise said we owed before it (its spreadsheet export has a column per person), and enter that. The desktop page, when it's connected, leaves those older shared expenses out by itself (personal spending still goes), and the phone won't import a file whose shared part reaches back before it.
 
 A household holds two people, and you can't add a third.
 

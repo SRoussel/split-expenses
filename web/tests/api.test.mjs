@@ -876,6 +876,10 @@ describe("Split API", () => {
       assert.equal(res.data.me, aliceId);
       assert.deepEqual(res.data.members.map((m) => m.user_id).sort(), [aliceId, bobId].sort());
       assert.ok(Array.isArray(res.data.uploads));
+      const opening = (await alice.get("/api/household")).data.entries.find(
+        (e) => e.kind === "opening" && !e.voided_at,
+      );
+      assert.equal(res.data.balance_starts, opening ? opening.entry_date : null, "when the starting balance starts");
     });
 
     test("import a summary, then take it back out to send a corrected one", async () => {
