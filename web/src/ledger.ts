@@ -481,6 +481,52 @@ export interface StatementImport {
  * plus who paid, the split, and whose statement it is. Counts and anything else
  * stay on screen.
  */
+/**
+ * Takes out shared months from before the starting balance's day: what was owed then is already
+ * in it. A summary only has totals per month, so a month the day falls inside can't be split:
+ * that month comes back as `mixed`, and its shared part shouldn't be imported. Starting on the
+ * 1st of a month never leaves one. Personal spending is left as it is.
+ */
+export function trimSharedBefore(
+  summary: ImportSummary,
+  startsOn: string | null,
+): { summary: ImportSummary; dropped: { cents: number; months: string[] } | null; mixed: string | null } {
+  if (!startsOn || summary.sharedFrom >= startsOn) return { summary, dropped: null, mixed: null };
+  const cut = startsOn.slice(0, 7);
+  const groups = [summary.shared?.months, ...summary.splits.map((g) => g.months)].filter((m): m is MonthTotals => !!m);
+  const mixed = !startsOn.endsWith("-01") && groups.some((m) => cut in m) ? cut : null;
+  const droppedMonths = new Set<string>();
+  let droppedCents = 0;
+  const trim = (months: MonthTotals): MonthTotals => {
+    const kept: MonthTotals = {};
+    for (const [m, cats] of Object.entries(months)) {
+      if (m >= cut) kept[m] = cats;
+      else {
+        droppedMonths.add(m);
+        droppedCents += Object.values(cats).reduce((a, b) => a + b, 0);
+      }
+    }
+    return kept;
+  };
+  let shared = summary.shared;
+  if (shared) {
+    const months = trim(shared.months);
+    const total = sumMonths(months);
+    shared = total > 0 ? { ...shared, totalCents: total, months } : null; // returns only: nothing owed
+  }
+  const splits = summary.splits.flatMap((g) => {
+    const months = trim(g.months);
+    const total = sumMonths(months);
+    return total > 0 ? [{ ...g, totalCents: total, months }] : [];
+  });
+  const sharedFrom = startsOn <= summary.end ? startsOn : summary.end;
+  return {
+    summary: { ...summary, shared, splits, sharedFrom: mixed ? summary.sharedFrom : sharedFrom },
+    dropped: droppedMonths.size ? { cents: droppedCents, months: [...droppedMonths].sort() } : null,
+    mixed,
+  };
+}
+
 export function summaryToImport(
   summary: ImportSummary,
   choices: {

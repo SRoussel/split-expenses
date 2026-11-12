@@ -11,11 +11,14 @@ import {
   SHARE_ERROR,
   summaryToImport,
   totalsByCategory,
+  trimSharedBefore,
   type ImportSummary as Summary,
 } from "./ledger";
 import type { Entry, Member } from "./types";
 import { ErrorText, Segmented } from "./ui";
 
+const monthName = (m: string) =>
+  new Date(`${m}-01T00:00:00Z`).toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
 const shortDate = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, {
     month: "short",
@@ -56,7 +59,7 @@ export default function ImportSummary({
   entries: Entry[];
   onSaved: () => void;
 }) {
-  const [summary, setSummary] = useState<Summary | null>(null);
+  const [loaded, setLoaded] = useState<Summary | null>(null);
   const [name, setName] = useState("");
   const [owner, setOwner] = useState<"me" | "partner">("me");
   const [payer, setPayer] = useState<"me" | "partner">("me");
@@ -67,6 +70,10 @@ export default function ImportSummary({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Shared months before the starting balance are already in it: they're left out.
+  const balanceStarts = entries.find((e) => e.kind === "opening" && !e.voided_at)?.entry_date ?? null;
+  const trimmed = loaded ? trimSharedBefore(loaded, balanceStarts) : null;
+  const summary = trimmed?.summary ?? null;
   const ownerName = owner === "me" ? "Your" : `${partner.display_name}'s`;
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
@@ -74,7 +81,7 @@ export default function ImportSummary({
     e.target.value = ""; // so choosing the same file again still triggers
     if (!file) return;
     setError(null);
-    setSummary(null);
+    setLoaded(null);
     try {
       // A summary is tiny; a big file is almost certainly a detailed one.
       if (file.size > MAX_SUMMARY_BYTES) {
@@ -82,8 +89,9 @@ export default function ImportSummary({
           "That file is too big to be a statement summary. Run `uv run split-ledger summarize` and choose the split_summary.json it makes.",
         );
       }
-      const s = parseSummary(await file.text());
-      setSummary(s);
+      const raw = parseSummary(await file.text());
+      const s = trimSharedBefore(raw, balanceStarts).summary;
+      setLoaded(raw);
       setName(s.name);
       setIncludeShared(Boolean(s.shared));
       setIncludePersonal(Boolean(s.personal));
@@ -104,10 +112,8 @@ export default function ImportSummary({
   const doSplits = Boolean(summary?.splits.length && includeSplits);
   const ownerId = owner === "me" ? me.user_id : partner.user_id;
   const duplicate = doShared && entries.some((e) => !e.voided_at && e.name === name.trim());
-  // Shared expenses before the starting balance are already in it.
-  const balanceStarts = entries.find((e) => e.kind === "opening" && !e.voided_at)?.entry_date ?? null;
-  const tooEarly = Boolean(summary && balanceStarts && summary.sharedFrom < balanceStarts);
-  const early = tooEarly && (doShared || doSplits);
+  // A month the starting balance begins partway through can't be split from totals.
+  const early = Boolean(trimmed?.mixed) && (doShared || doSplits);
   const owed =
     summary?.shared && payerShare !== null ? owedCents("expense", summary.shared.totalCents, payerShare) : null;
 
@@ -124,7 +130,7 @@ export default function ImportSummary({
     if (!doShared && !doPersonal && !doSplits) return setError("Choose at least one part to import.");
     if (doShared && payerShare === null) return setError(SHARE_ERROR);
     if (duplicate) return setError("There's already an entry with that name. Change the name to add it anyway.");
-    if (early) return setError("The shared part reaches back before the starting balance. Untick it, or export again.");
+    if (early) return setError("The shared part has a month the starting balance splits. Untick it, or export again.");
     setBusy(true);
     setError(null);
     try {
@@ -175,12 +181,19 @@ export default function ImportSummary({
             {summary.name} · {shortDate(summary.start)} – {shortDate(summary.end)}
           </p>
 
-          {tooEarly && (summary.shared || summary.splits.length > 0) && (
+          {trimmed?.dropped && (
+            <p className="muted small">
+              Leaves out {fmt(trimmed.dropped.cents)} of shared expenses from{" "}
+              {trimmed.dropped.months.map(monthName).join(", ")}, before the starting balance (
+              {shortDate(balanceStarts!)}), which already covers them. Personal spending still comes.
+            </p>
+          )}
+          {trimmed?.mixed && (summary.shared || summary.splits.length > 0) && (
             <p className="notice">
-              The shared expenses here go back to {shortDate(summary.sharedFrom)}, before the starting balance (
-              {shortDate(balanceStarts!)}), which already covers what was owed then, so they&apos;d count twice. On the
-              desktop page, export again: with the app connected it leaves those out by itself, or start the dates on{" "}
-              {shortDate(balanceStarts!)}. Or untick the shared parts to bring just the spending.
+              The starting balance begins partway through {monthName(trimmed.mixed)} ({shortDate(balanceStarts!)}), and
+              this file only has a total for that month, so the app can&apos;t tell which shared expenses came before
+              it. On the desktop page, export again: with the app connected it leaves those out by itself, or start the
+              dates on {shortDate(balanceStarts!)}. Or untick the shared parts to bring just the spending.
             </p>
           )}
 

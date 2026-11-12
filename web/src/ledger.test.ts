@@ -18,6 +18,7 @@ import {
   owedCents,
   parseDollars,
   parseSummary,
+  trimSharedBefore,
   summaryToImport,
   totalsByCategory,
 } from "./ledger.ts";
@@ -138,6 +139,42 @@ test("parseSummary: shared_from says how far back the shared parts go", () => {
   for (const bad of ["2026-01-01", "2026-03-01", "soon"]) {
     assert.throws(() => parseSummary(JSON.stringify({ ...v2, shared_from: bad })), /dates/, bad);
   }
+});
+
+const sumMonthsOf = (cats: Record<string, number>) => Object.values(cats).reduce((a, b) => a + b, 0);
+
+test("trimSharedBefore: drops shared months before the starting balance, keeps the rest", () => {
+  const base = parseSummary(fixture("expected_summary_v2.json")); // Jan 15 – Feb 3, shared in both months
+  const s = {
+    ...base,
+    splits: [
+      {
+        sharePct: 70,
+        count: 2,
+        totalCents: 3000,
+        months: { "2026-01": { dining: 1000 }, "2026-02": { dining: 2000 } },
+      },
+    ],
+  };
+  const jan = sumMonthsOf(s.shared!.months["2026-01"]);
+
+  const onFirst = trimSharedBefore(s, "2026-02-01");
+  assert.equal(onFirst.mixed, null);
+  assert.deepEqual(Object.keys(onFirst.summary.shared!.months), ["2026-02"]);
+  assert.equal(onFirst.summary.shared!.totalCents, s.shared!.totalCents - jan);
+  assert.deepEqual(onFirst.summary.splits[0].months, { "2026-02": { dining: 2000 } });
+  assert.equal(onFirst.summary.splits[0].totalCents, 2000);
+  assert.deepEqual(onFirst.dropped, { cents: jan + 1000, months: ["2026-01"] });
+  assert.deepEqual(onFirst.summary.personal, s.personal, "personal spending is untouched");
+
+  const midMonth = trimSharedBefore(s, "2026-01-20");
+  assert.equal(midMonth.mixed, "2026-01", "January can't be split by day");
+
+  assert.equal(trimSharedBefore(s, "2026-01-15").dropped, null, "nothing before it");
+  assert.equal(trimSharedBefore(s, null).summary, s);
+  const later = trimSharedBefore(s, "2026-03-01");
+  assert.equal(later.summary.shared, null);
+  assert.deepEqual(later.summary.splits, []);
 });
 
 test("parseSummary still reads version 1 files (shared totals only)", () => {

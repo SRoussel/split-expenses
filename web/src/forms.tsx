@@ -389,6 +389,8 @@ export function OpeningForm({ me, partner, save, onSaved, initial }: EntryFormPr
       <p className="muted small">
         What was owed before this day. Shared expenses from statements before it are already in this, so imports leave
         them out.
+        {!date.endsWith("-01") &&
+          " The 1st of a month works best: imports only have monthly totals, so the phone can't split a month partway."}
       </p>
       <ErrorText message={error} />
       <button className="primary" disabled={busy}>
