@@ -4,7 +4,7 @@
 // `npm run desktop-key`, sent straight to the app by split-insights. You and your partner go
 // together, so what they paid (their statements, or what you typed in for them) isn't left out.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { MAX_UPLOAD_MONTHS as MAX_MONTHS } from "../shared/limits";
 import {
   latestNetWorth,
@@ -17,6 +17,7 @@ import {
   type Worth,
 } from "./analytics";
 import { longDay, money, monthName, moneyRound, personLabel } from "./format";
+import Modal from "./Modal";
 
 // The desktop app opens the page with ?app; there the server saves the file, since the
 // app's window doesn't do browser downloads.
@@ -106,14 +107,6 @@ export default function ExportDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ how: "sent" | "saved"; items: Done[] } | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const d = dialog.current;
-    d?.showModal();
-    d?.querySelector<HTMLButtonElement>(".btn.primary")?.focus(); // not the close button
-    return () => d?.close();
-  }, []);
 
   // Net worth goes along too, as one number for the phone's Home (not the accounts).
   const [netWorth, setNetWorth] = useState<NetWorthNote | null>(null);
@@ -213,14 +206,7 @@ export default function ExportDialog({
   }
 
   return (
-    <dialog ref={dialog} className="export" onClose={onClose} aria-labelledby="export-title">
-      <div className="export-head">
-        <h2 id="export-title">Export for the phone app</h2>
-        <button className="link dismiss" aria-label="Close" onClick={onClose}>
-          ×
-        </button>
-      </div>
-
+    <Modal title="Export for the phone app" focus=".btn.primary" onClose={onClose}>
       {done ? (
         <div className="export-body">
           {done.items.map((d) => (
@@ -329,7 +315,7 @@ export default function ExportDialog({
           )}
         </form>
       )}
-    </dialog>
+    </Modal>
   );
 }
 

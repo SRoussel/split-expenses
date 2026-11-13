@@ -25,7 +25,7 @@ import {
 import Lede, { Fig } from "./Lede";
 import { longDay, money, moneyRound, monthName, parseMoney, percent, personLabel } from "./format";
 import Holdings from "./Holdings";
-import { useModal } from "./useModal";
+import Modal, { useSave } from "./Modal";
 import { Sparkline } from "./MonthChart";
 import Projection from "./Projection";
 import WorthChart, { GROUP_LABEL } from "./WorthChart";
@@ -394,31 +394,15 @@ function AccountDialog({
   const [match, setMatch] = useState(start.match ?? "");
   const [closed, setClosed] = useState(a?.closed ?? false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const dialog = useModal();
+  const { busy, error, attempt } = useSave();
 
   async function run(body: Record<string, unknown>) {
-    setBusy(true);
-    setError(null);
-    try {
-      await onSave(body);
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save.");
-      setBusy(false);
-    }
+    await attempt(() => onSave(body), onClose);
   }
 
   const fields = { name, type, owner, match: match.trim() || null };
   return (
-    <dialog ref={dialog} className="export" onClose={onClose} aria-labelledby="acct-title">
-      <div className="export-head">
-        <h2 id="acct-title">{a ? "Edit account" : "Add an account"}</h2>
-        <button className="link dismiss" aria-label="Close" onClick={onClose}>
-          ×
-        </button>
-      </div>
+    <Modal title={a ? "Edit account" : "Add an account"} onClose={onClose}>
       <form
         className="export-body"
         onSubmit={(e) => {
@@ -505,7 +489,7 @@ function AccountDialog({
           </button>
         </div>
       </form>
-    </dialog>
+    </Modal>
   );
 }
 
@@ -535,32 +519,16 @@ function BalancesDialog({
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(typed.map((a) => [a.id, known(a)])),
   );
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const dialog = useModal();
+  const { busy, error, attempt } = useSave();
   const parsed = Object.fromEntries(typed.map((a) => [a.id, parseMoney(values[a.id] ?? "")]));
   const bad = typed.filter((a) => parsed[a.id] === undefined);
 
   async function save() {
-    setBusy(true);
-    setError(null);
-    try {
-      await onSave({ op: "balances", date, values: parsed });
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save.");
-      setBusy(false);
-    }
+    await attempt(() => onSave({ op: "balances", date, values: parsed }), onClose);
   }
 
   return (
-    <dialog ref={dialog} className="export" onClose={onClose} aria-labelledby="bal-title">
-      <div className="export-head">
-        <h2 id="bal-title">Update balances</h2>
-        <button className="link dismiss" aria-label="Close" onClick={onClose}>
-          ×
-        </button>
-      </div>
+    <Modal title="Update balances" onClose={onClose}>
       <form
         className="export-body"
         onSubmit={(e) => {
@@ -619,6 +587,6 @@ function BalancesDialog({
           </button>
         </div>
       </form>
-    </dialog>
+    </Modal>
   );
 }

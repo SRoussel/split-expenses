@@ -21,7 +21,7 @@ import {
   type Worth,
 } from "./analytics";
 import { dollarsText, longDay, money, moneyRound, parseMoney, parsePercent, percent, todayLocal } from "./format";
-import { useModal } from "./useModal";
+import Modal, { useSave } from "./Modal";
 
 const EMPTY: HoldingsDoc = { funds: [], accounts: {}, target: null };
 const CLASS_LABEL: Record<AssetClass | "unknown", string> = {
@@ -244,23 +244,14 @@ function Target({
     doc.target?.intl ?? (total.us + total.intl ? Math.round((total.intl / (total.us + total.intl)) * 100) : 30);
   const [stocks, setStocks] = useState(String(startStocks));
   const [intl, setIntl] = useState(String(startIntl));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, attempt } = useSave();
   const s = parsePercent(stocks);
   const i = parsePercent(intl);
   const changed = !doc.target || s !== doc.target.stocks || i !== doc.target.intl;
 
   async function save() {
     if (s === null || i === null) return setError("Each is a percentage from 0 to 100.");
-    setBusy(true);
-    setError(null);
-    try {
-      await onSave({ ...doc, target: { stocks: s, intl: i } });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save.");
-    } finally {
-      setBusy(false);
-    }
+    await attempt(() => onSave({ ...doc, target: { stocks: s, intl: i } }));
   }
 
   const t = doc.target && known > 0 ? towardTarget(total, doc.target) : null;
@@ -372,9 +363,7 @@ function HoldingsDialog({
         ? balance.held.lines.map((l) => ({ fund: l.fund?.id ?? "", amount: dollarsText(l.cents) }))
         : [{ fund: "", amount: "" }],
   );
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const dialog = useModal();
+  const { busy, error, setError, attempt } = useSave();
   const parsed = lines.map((l) => ({ fund: l.fund, cents: parseMoney(l.amount) }));
   const sum = parsed.reduce((n, l) => n + (typeof l.cents === "number" && l.cents > 0 ? l.cents : 0), 0);
   const set = (i: number, patch: Partial<(typeof lines)[number]>) =>
@@ -388,25 +377,11 @@ function HoldingsDialog({
     const accounts = { ...doc.accounts };
     if (kept.length) accounts[account.id] = { date, lines: kept.map((l) => ({ fund: l.fund, cents: l.cents! })) };
     else delete accounts[account.id];
-    setBusy(true);
-    setError(null);
-    try {
-      await onSave({ ...doc, accounts });
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save.");
-      setBusy(false);
-    }
+    await attempt(() => onSave({ ...doc, accounts }), onClose);
   }
 
   return (
-    <dialog ref={dialog} className="export" onClose={onClose} aria-labelledby="holdings-title">
-      <div className="export-head">
-        <h2 id="holdings-title">What {account.name} holds</h2>
-        <button className="link dismiss" aria-label="Close" onClick={onClose}>
-          ×
-        </button>
-      </div>
+    <Modal title={`What ${account.name} holds`} onClose={onClose}>
       <form
         className="export-body"
         onSubmit={(e) => {
@@ -506,7 +481,7 @@ function HoldingsDialog({
           )}
         </div>
       </form>
-    </dialog>
+    </Modal>
   );
 }
 
@@ -565,9 +540,7 @@ function FundsDialog({
     })),
     ...prefill.map((p) => newRow(p.name, p.symbol ?? "", true)),
   ]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const dialog = useModal();
+  const { busy, error, setError, attempt } = useSave();
   const used = new Set(Object.values(doc.accounts).flatMap((a) => a.lines.map((l) => l.fund)));
   const sumOf = (r: FundRow) => ASSET_CLASSES.reduce((n, c) => n + (Number(r[c]) || 0), 0);
   const set = (i: number, patch: Partial<FundRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -587,25 +560,11 @@ function FundsDialog({
         ...(Object.fromEntries(ASSET_CLASSES.map((c, k) => [c, mix[k]])) as Record<AssetClass, number>),
       });
     }
-    setBusy(true);
-    setError(null);
-    try {
-      await onSave({ ...doc, funds });
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save.");
-      setBusy(false);
-    }
+    await attempt(() => onSave({ ...doc, funds }), onClose);
   }
 
   return (
-    <dialog ref={dialog} className="export wide" onClose={onClose} aria-labelledby="funds-title">
-      <div className="export-head">
-        <h2 id="funds-title">Funds</h2>
-        <button className="link dismiss" aria-label="Close" onClick={onClose}>
-          ×
-        </button>
-      </div>
+    <Modal title="Funds" wide onClose={onClose}>
       <form
         className="export-body"
         onSubmit={(e) => {
@@ -710,6 +669,6 @@ function FundsDialog({
           </button>
         </div>
       </form>
-    </dialog>
+    </Modal>
   );
 }
