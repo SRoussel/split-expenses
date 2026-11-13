@@ -496,12 +496,14 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
                     </span>
                   </div>
                 </div>
-                <FlowChart
-                  txns={flowTxns}
-                  income={income}
-                  selected={f.category}
-                  onSelect={(category) => set({ category })}
-                />
+                <div className="scroll-x">
+                  <FlowChart
+                    txns={flowTxns}
+                    income={income}
+                    selected={f.category}
+                    onSelect={(category) => set({ category })}
+                  />
+                </div>
               </section>
 
               <div className="split">
@@ -924,125 +926,127 @@ function TransactionsPanel({
         </div>
       )}
 
-      <table className="grid-table txns">
-        <thead>
-          <tr>
-            <th className="check">
-              <input
-                type="checkbox"
-                aria-label={`Select all ${sorted.length}`}
-                title={`Select all ${sorted.length}`}
-                checked={allPicked}
-                onChange={() => setSelected(allPicked ? new Set() : new Set(sorted.map((t) => t.id)))}
-              />
-            </th>
-            {header("date", "Date")}
-            {header("merchant", "Merchant")}
-            <th>Category</th>
-            <th>Split</th>
-            {header("amount", "Amount", "num")}
-          </tr>
-        </thead>
-        <tbody>
-          {sorted.slice(0, limit).map((t, i) => (
-            <tr key={t.id} className={`${selected.has(t.id) ? "picked" : ""}${active === t.id ? " active" : ""}`}>
-              <td className="check">
+      <div className="scroll-x">
+        <table className="grid-table txns">
+          <thead>
+            <tr>
+              <th className="check">
                 <input
                   type="checkbox"
-                  aria-label={`Select ${t.merchant}, ${dayLabel(t.date)}`}
-                  checked={selected.has(t.id)}
-                  onChange={() => {}}
-                  onClick={(e) => toggle(i, e.shiftKey)}
+                  aria-label={`Select all ${sorted.length}`}
+                  title={`Select all ${sorted.length}`}
+                  checked={allPicked}
+                  onChange={() => setSelected(allPicked ? new Set() : new Set(sorted.map((t) => t.id)))}
                 />
-              </td>
-              <td className="muted nowrap">{dayLabel(t.date)}</td>
-              <td title={t.vendor}>
-                <button className="row-button" onClick={() => onMerchant(t.merchant)}>
-                  {t.merchant}
-                </button>
-                {t.added && (
-                  <button
-                    className="edited"
-                    title="You typed this one in. Click to change or delete it."
-                    onClick={() => onAdd(t)}
-                  >
-                    added
-                  </button>
-                )}
-              </td>
-              <td className="nowrap">
-                {active !== t.id ? (
-                  <button
-                    className="row-button muted"
-                    aria-label={`${categoryLabel(t.category)}: change how ${t.merchant} on ${dayLabel(t.date)} is filed`}
-                    onClick={() => setActive(t.id)}
-                  >
-                    {categoryLabel(t.category)}
-                  </button>
-                ) : (
-                  <select
-                    className="cell-select"
-                    autoFocus
-                    aria-label={`Category for ${t.merchant}`}
-                    value={t.category}
-                    disabled={busy}
-                    onChange={(e) =>
-                      void refile([t], { category: e.target.value }, `Filed as ${categoryLabel(e.target.value)}`)
-                    }
-                  >
-                    {categories.map((c) => (
-                      <option key={c} value={c}>
-                        {categoryLabel(c)}
-                      </option>
-                    ))}
-                    {(t.kind === "personal" || t.category === income) && (
-                      <option value={income}>{categoryLabel(income)}</option>
-                    )}
-                  </select>
-                )}
-                {t.original && (
-                  <button
-                    className="edited"
-                    disabled={busy}
-                    title={`The statement had ${categoryLabel(t.original.category)}, ${kindLabel(t.original.kind)}. Click to put it back.`}
-                    onClick={() => void putBack([t])}
-                  >
-                    edited
-                  </button>
-                )}
-              </td>
-              <td className="nowrap">
-                <span className={`swatch ${t.kind}`} />
-                {active !== t.id ? (
-                  <button className="row-button muted" onClick={() => setActive(t.id)}>
-                    {t.kind === "personal" ? "Personal" : t.share != null ? `Shared ${splitText(t.share)}` : "Shared"}
-                  </button>
-                ) : (
-                  <SplitPicker
-                    txn={t}
-                    payer={personLabel(t.person, me)}
-                    busy={busy}
-                    income={income}
-                    onPick={(patch, label) => void refile([t], patch, label)}
-                    onBad={() => setError("A split is the payer's share, from 1 to 99 (like 70).")}
+              </th>
+              {header("date", "Date")}
+              {header("merchant", "Merchant")}
+              <th>Category</th>
+              <th>Split</th>
+              {header("amount", "Amount", "num")}
+            </tr>
+          </thead>
+          <tbody>
+            {sorted.slice(0, limit).map((t, i) => (
+              <tr key={t.id} className={`${selected.has(t.id) ? "picked" : ""}${active === t.id ? " active" : ""}`}>
+                <td className="check">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${t.merchant}, ${dayLabel(t.date)}`}
+                    checked={selected.has(t.id)}
+                    onChange={() => {}}
+                    onClick={(e) => toggle(i, e.shiftKey)}
                   />
-                )}
-                {t.person !== me && <span className="muted"> · {personLabel(t.person, me)}</span>}
-              </td>
-              <td className={`num${t.cents < 0 || t.category === income ? " credit" : ""}`}>
-                {t.category === income ? `+${money(t.cents)}` : money(t.cents)}
-              </td>
-            </tr>
-          ))}
-          {txns.length === 0 && (
-            <tr>
-              <td colSpan={6} className="empty">
-                No transactions match.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+                </td>
+                <td className="muted nowrap">{dayLabel(t.date)}</td>
+                <td title={t.vendor}>
+                  <button className="row-button" onClick={() => onMerchant(t.merchant)}>
+                    {t.merchant}
+                  </button>
+                  {t.added && (
+                    <button
+                      className="edited"
+                      title="You typed this one in. Click to change or delete it."
+                      onClick={() => onAdd(t)}
+                    >
+                      added
+                    </button>
+                  )}
+                </td>
+                <td className="nowrap">
+                  {active !== t.id ? (
+                    <button
+                      className="row-button muted"
+                      aria-label={`${categoryLabel(t.category)}: change how ${t.merchant} on ${dayLabel(t.date)} is filed`}
+                      onClick={() => setActive(t.id)}
+                    >
+                      {categoryLabel(t.category)}
+                    </button>
+                  ) : (
+                    <select
+                      className="cell-select"
+                      autoFocus
+                      aria-label={`Category for ${t.merchant}`}
+                      value={t.category}
+                      disabled={busy}
+                      onChange={(e) =>
+                        void refile([t], { category: e.target.value }, `Filed as ${categoryLabel(e.target.value)}`)
+                      }
+                    >
+                      {categories.map((c) => (
+                        <option key={c} value={c}>
+                          {categoryLabel(c)}
+                        </option>
+                      ))}
+                      {(t.kind === "personal" || t.category === income) && (
+                        <option value={income}>{categoryLabel(income)}</option>
+                      )}
+                    </select>
+                  )}
+                  {t.original && (
+                    <button
+                      className="edited"
+                      disabled={busy}
+                      title={`The statement had ${categoryLabel(t.original.category)}, ${kindLabel(t.original.kind)}. Click to put it back.`}
+                      onClick={() => void putBack([t])}
+                    >
+                      edited
+                    </button>
+                  )}
+                </td>
+                <td className="nowrap">
+                  <span className={`swatch ${t.kind}`} />
+                  {active !== t.id ? (
+                    <button className="row-button muted" onClick={() => setActive(t.id)}>
+                      {t.kind === "personal" ? "Personal" : t.share != null ? `Shared ${splitText(t.share)}` : "Shared"}
+                    </button>
+                  ) : (
+                    <SplitPicker
+                      txn={t}
+                      payer={personLabel(t.person, me)}
+                      busy={busy}
+                      income={income}
+                      onPick={(patch, label) => void refile([t], patch, label)}
+                      onBad={() => setError("A split is the payer's share, from 1 to 99 (like 70).")}
+                    />
+                  )}
+                  {t.person !== me && <span className="muted"> · {personLabel(t.person, me)}</span>}
+                </td>
+                <td className={`num${t.cents < 0 || t.category === income ? " credit" : ""}`}>
+                  {t.category === income ? `+${money(t.cents)}` : money(t.cents)}
+                </td>
+              </tr>
+            ))}
+            {txns.length === 0 && (
+              <tr>
+                <td colSpan={6} className="empty">
+                  No transactions match.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
       {txns.length > limit && (
         <button className="link more" onClick={() => setLimit(txns.length)}>
           Show all {txns.length.toLocaleString()}

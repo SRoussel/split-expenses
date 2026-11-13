@@ -161,36 +161,38 @@ export default function BudgetsView({
         </div>
         {error && <p className="warn">{error}</p>}
         {sent && <p className="note">{sent}</p>}
-        <table className="grid-table budgets">
-          <thead>
-            <tr>
-              <th>Category</th>
-              <th className="num">Budget</th>
-              <th className="num">{name}</th>
-              <th className="num">Left</th>
-              <th className="budget-bar-col" aria-label="Spent against the budget" />
-              <th className="num">Past year</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <Row
-                key={r.category}
-                row={r}
-                busy={busy}
-                onBudget={(cents) => setOne(r.category, cents)}
-                onOpen={() => onOpen({ category: r.category, month })}
-              />
-            ))}
-            {rows.length === 0 && (
+        <div className="scroll-x">
+          <table className="grid-table budgets">
+            <thead>
               <tr>
-                <td colSpan={6} className="empty">
-                  No spending this past year.
-                </td>
+                <th>Category</th>
+                <th className="num">Budget</th>
+                <th className="num">{name}</th>
+                <th className="num">Left</th>
+                <th className="budget-bar-col" aria-label="Spent against the budget" />
+                <th className="num">Past year</th>
               </tr>
-            )}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <Row
+                  key={r.category}
+                  row={r}
+                  busy={busy}
+                  onBudget={(cents) => setOne(r.category, cents)}
+                  onOpen={() => onOpen({ category: r.category, month })}
+                />
+              ))}
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="empty">
+                    No spending this past year.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
         <p className="proj-note muted">
           Everything the two of you spent, shared and personal, against one budget per category. Budgets are saved in{" "}
           <code>desktop-data/budgets.json</code>. Clear a budget to stop tracking that category. This page is the one

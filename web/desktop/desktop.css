@@ -530,6 +530,11 @@ kbd {
   padding-top: 4px;
 }
 
+/* A wide chart or table scrolls sideways inside its panel on a narrow window, not the whole page. */
+.scroll-x {
+  overflow-x: auto;
+}
+
 /* --- Where it went (the flow chart) --- */
 
 .flow-chart {
@@ -2247,7 +2252,4 @@ dialog.export.wide {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-2);
-}
-.funds-scroll {
-  overflow-x: auto;
 }

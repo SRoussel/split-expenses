@@ -619,7 +619,7 @@ function FundsDialog({
           over the years, so a mix over a year old is flagged.
         </p>
         {rows.length > 0 && (
-          <div className="funds-scroll">
+          <div className="scroll-x">
             <table className="grid-table funds-table">
               <thead>
                 <tr>
