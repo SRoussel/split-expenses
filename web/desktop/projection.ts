@@ -238,17 +238,21 @@ export interface WhatIf {
   retireLater: number | null;
 }
 
-/** What a change costs you, seen a few ways, with the same random draws as the plan's own picture. */
-export function whatIf(p: Plan, c: Change, runs = 1000): WhatIf {
+/**
+ * What a change costs you, seen a few ways, with the same random draws as the plan's own picture.
+ * `before` and `base` are the plan's own projection and sustainable spending, which the page
+ * already has; they're worked out here when not given.
+ */
+export function whatIf(p: Plan, c: Change, before?: Projection, base?: number, runs = 1000): WhatIf {
+  before ??= project(p);
+  base ??= sustainableSpend(p, 0.9, runs);
   const changed = withChange(p, c);
-  // The picture itself with the plan's full number of futures, so "before" matches the chart.
-  const before = project(p);
   const after = project(changed);
   const r = Math.max(0, p.retireAge - p.age);
-  const base = sustainableSpend(p, 0.9, runs);
   const spendAt = (k: number) => sustainableSpend({ ...changed, retireAge: p.retireAge + k }, 0.9, runs);
+  const canSpendAfter = spendAt(0);
   let retireLater: number | null = null;
-  let prev = spendAt(0);
+  let prev = canSpendAfter;
   if (prev >= base) retireLater = 0;
   for (let k = 1; retireLater === null && k <= 10 && p.retireAge + k < p.endAge; k++) {
     const now = spendAt(k);
@@ -258,7 +262,7 @@ export function whatIf(p: Plan, c: Change, runs = 1000): WhatIf {
   return {
     atRetirement: [before.mid[r], after.mid[r]],
     lasts: [before.lasts, after.lasts],
-    canSpend: [base, spendAt(0)],
+    canSpend: [base, canSpendAfter],
     retireLater,
   };
 }

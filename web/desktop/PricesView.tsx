@@ -4,7 +4,8 @@
 import { useMemo } from "react";
 import { priceChanges, type Filters, type PriceChange, type Txn } from "./analytics";
 import Lede, { Fig } from "./Lede";
-import { categoryLabel, moneyRound, rangeLabel } from "./format";
+import { DivergingBar } from "./ChangesView";
+import { categoryLabel, moneyRound, percent, rangeLabel } from "./format";
 
 const pct = (x: number) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x * 100).toFixed(1)}%`;
 
@@ -42,7 +43,7 @@ export default function PricesView({
         eyebrow={`What things cost · ${now} against ${then}`}
         stats={[
           `${counted.length} regular place${counted.length === 1 ? "" : "s"}`,
-          `${Math.round(p.covered * 100)}% of your spending lately`,
+          `${percent(p.covered)} of your spending lately`,
           yearly !== null && `about ${pct(yearly)} a year`,
           outliers.length > 0 && `${outliers.length} left out (changed too much to be prices)`,
         ]}
@@ -52,8 +53,10 @@ export default function PricesView({
         ) : (
           <>
             The places you go regularly take{" "}
-            <Fig>{p.overall >= 0 ? `${pct(p.overall)} more` : `${pct(-p.overall).slice(1)} less`}</Fig> a visit than
-            they did {p.gap === 12 ? "a year before" : `${p.gap} months before`}.
+            <Fig>
+              {Math.abs(p.overall * 100).toFixed(1)}% {p.overall >= 0 ? "more" : "less"}
+            </Fig>{" "}
+            a visit than they did {p.gap === 12 ? "a year before" : `${p.gap} months before`}.
           </>
         )}
       </Lede>
@@ -92,7 +95,7 @@ export default function PricesView({
                 <td className="num muted">{c.merchants}</td>
                 <td className="num muted">{moneyRound(c.weight)}</td>
                 <td className="div-col">
-                  <Bar change={c.change} widest={widest} />
+                  <DivergingBar value={c.change} widest={widest} />
                 </td>
                 <td className="num">{pct(c.change)}</td>
               </tr>
@@ -125,18 +128,6 @@ export default function PricesView({
         </p>
       </section>
     </>
-  );
-}
-
-function Bar({ change, widest }: { change: number; widest: number }) {
-  const share = Math.min(50, (Math.abs(change) / widest) * 50);
-  return (
-    <span className="div-track">
-      <span
-        className={`div-bar ${change >= 0 ? "more" : "less"}`}
-        style={change >= 0 ? { left: "50%", width: `${share}%` } : { right: "50%", width: `${share}%` }}
-      />
-    </span>
   );
 }
 
@@ -178,7 +169,7 @@ function PlaceTable({
             </td>
             {bars && (
               <td className="div-col">
-                <Bar change={m.change} widest={widest} />
+                <DivergingBar value={m.change} widest={widest} />
               </td>
             )}
             <td className="num">

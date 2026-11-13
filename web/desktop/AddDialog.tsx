@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Kind, Txn } from "./analytics";
-import { categoryLabel, monthName, personLabel } from "./format";
+import { categoryLabel, monthName, personLabel, todayLocal } from "./format";
 
 export type Added = {
   date: string;
@@ -21,11 +21,6 @@ function parseAmount(text: string): number | null {
   const cents = Math.round(Number(s) * 100);
   return cents > 0 ? cents : null;
 }
-
-const today = () => {
-  const d = new Date();
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-};
 
 export default function AddDialog({
   txn,
@@ -57,7 +52,7 @@ export default function AddDialog({
     return () => d?.close();
   }, []);
 
-  const [date, setDate] = useState(txn?.date ?? today());
+  const [date, setDate] = useState(txn?.date ?? todayLocal());
   const [vendor, setVendor] = useState(txn?.vendor ?? "");
   const [amount, setAmount] = useState(txn ? (Math.abs(txn.cents) / 100).toFixed(2) : "");
   const [refund, setRefund] = useState(txn ? txn.cents < 0 : false);

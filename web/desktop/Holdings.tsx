@@ -9,17 +9,18 @@ import {
   BUCKETS,
   fundsFor,
   mixTotal,
+  sumMixes,
   towardTarget,
   type Account,
   type AssetClass,
   type Bucket,
-  type Fund,
   type Held,
   type Holdings as HoldingsDoc,
+  type HoldingsInput,
   type Mix,
   type Worth,
 } from "./analytics";
-import { dayLabel, money, moneyRound, parseMoney, percent } from "./format";
+import { dollarsText, longDay, money, moneyRound, parseMoney, parsePercent, percent, todayLocal } from "./format";
 import { useModal } from "./useModal";
 
 const EMPTY: HoldingsDoc = { funds: [], accounts: {}, target: null };
@@ -36,9 +37,6 @@ const SEGMENTS: (AssetClass | "unknown")[] = [...ASSET_CLASSES, "unknown"];
 /** A target within this many points counts as on target. */
 const CLOSE_ENOUGH = 0.02;
 const STALE_MIX_DAYS = 365;
-const longDay = (d: string) => `${dayLabel(d)}, ${d.slice(0, 4)}`;
-const dollarsText = (cents: number) => (cents / 100).toFixed(2).replace(/\.00$/, "");
-const today = () => new Date().toISOString().slice(0, 10);
 
 export default function Holdings({
   worth,
@@ -49,7 +47,7 @@ export default function Holdings({
   worth: Worth;
   owner: string | null;
   who: (p: string) => string;
-  onSave: (h: HoldingsDoc) => Promise<void>;
+  onSave: (h: HoldingsInput) => Promise<void>;
 }) {
   const h = worth.holdings ?? EMPTY;
   const { accounts, total } = useMemo(() => allocation(worth, owner), [worth, owner]);
@@ -63,7 +61,8 @@ export default function Holdings({
   const owners = [...new Set(accounts.map((a) => a.account.owner))];
   const rows: { label: string; mix: Mix }[] = [{ label: owner ? who(owner) : "Everyone", mix: total }];
   if (!owner && owners.length > 1) {
-    for (const o of owners) rows.push({ label: who(o), mix: allocation(worth, o).total });
+    for (const o of owners)
+      rows.push({ label: who(o), mix: sumMixes(accounts.filter((a) => a.account.owner === o).map((a) => a.mix)) });
   }
   // Funds in downloads with no split yet, once each (by ticker, or name).
   const unmatched = [
@@ -237,7 +236,7 @@ function Target({
   total: Mix;
   held: (Held | null)[];
   hasRetirement: boolean;
-  onSave: (h: HoldingsDoc) => Promise<void>;
+  onSave: (h: HoldingsInput) => Promise<void>;
 }) {
   const known = total.us + total.intl + total.bonds + total.cash;
   const startStocks = doc.target?.stocks ?? (known ? Math.round(((total.us + total.intl) / known) * 100) : 80);
@@ -247,15 +246,16 @@ function Target({
   const [intl, setIntl] = useState(String(startIntl));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const valid = (t: string) => /^\d{1,3}(\.\d)?$/.test(t.trim()) && Number(t) <= 100;
-  const changed = !doc.target || Number(stocks) !== doc.target.stocks || Number(intl) !== doc.target.intl;
+  const s = parsePercent(stocks);
+  const i = parsePercent(intl);
+  const changed = !doc.target || s !== doc.target.stocks || i !== doc.target.intl;
 
   async function save() {
-    if (!valid(stocks) || !valid(intl)) return setError("Each is a percentage from 0 to 100.");
+    if (s === null || i === null) return setError("Each is a percentage from 0 to 100.");
     setBusy(true);
     setError(null);
     try {
-      await onSave({ ...doc, target: { stocks: Number(stocks), intl: Number(intl) } });
+      await onSave({ ...doc, target: { stocks: s, intl: i } });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't save.");
     } finally {
@@ -359,12 +359,12 @@ function HoldingsDialog({
   account: Account;
   doc: HoldingsDoc;
   balance: { balance: number; balanceDate: string | null; held: Held | null };
-  onSave: (h: HoldingsDoc) => Promise<void>;
+  onSave: (h: HoldingsInput) => Promise<void>;
   onFunds: () => void;
   onClose: () => void;
 }) {
   const held = doc.accounts[account.id];
-  const [date, setDate] = useState(held?.date ?? today());
+  const [date, setDate] = useState(held?.date ?? todayLocal());
   const [lines, setLines] = useState(() =>
     held
       ? held.lines.map((l) => ({ fund: l.fund, amount: dollarsText(l.cents) }))
@@ -524,6 +524,16 @@ function guessMix(name: string): Record<AssetClass, string> {
   return all("us");
 }
 
+/** A new row in the Funds list: typed in, or from a download (`guessed`). */
+const newRow = (name = "", ticker = "", guessed = false): FundRow => ({
+  id: crypto.randomUUID().slice(0, 8),
+  name,
+  ticker,
+  updated: null,
+  guessed,
+  ...guessMix(name),
+});
+
 type FundRow = Record<AssetClass, string> & {
   ticker: string;
   guessed: boolean;
@@ -541,7 +551,7 @@ function FundsDialog({
   doc: HoldingsDoc;
   /** Download lines to add as funds, with a first guess at their mix. */
   prefill: { symbol: string | null; name: string }[];
-  onSave: (h: HoldingsDoc) => Promise<void>;
+  onSave: (h: HoldingsInput) => Promise<void>;
   onClose: () => void;
 }) {
   const [rows, setRows] = useState<FundRow[]>(() => [
@@ -553,14 +563,7 @@ function FundsDialog({
       guessed: false,
       ...(Object.fromEntries(ASSET_CLASSES.map((c) => [c, String(f[c])])) as Record<AssetClass, string>),
     })),
-    ...prefill.map((p) => ({
-      id: crypto.randomUUID().slice(0, 8),
-      name: p.name,
-      ticker: p.symbol ?? "",
-      updated: null,
-      guessed: true,
-      ...guessMix(p.name),
-    })),
+    ...prefill.map((p) => newRow(p.name, p.symbol ?? "", true)),
   ]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -571,18 +574,17 @@ function FundsDialog({
   const now = Date.now();
 
   async function save() {
-    const funds: Fund[] = [];
+    const funds: HoldingsInput["funds"] = [];
     for (const r of rows) {
       if (!r.name.trim()) return setError("Each fund needs a name.");
-      if (ASSET_CLASSES.some((c) => !/^\d{1,3}(\.\d{1,2})?$/.test(r[c].trim()) || Number(r[c]) > 100))
-        return setError(`${r.name}: each part is a percentage from 0 to 100.`);
+      const mix = ASSET_CLASSES.map((c) => parsePercent(r[c]));
+      if (mix.some((x) => x === null)) return setError(`${r.name}: each part is a percentage from 0 to 100.`);
       if (Math.abs(sumOf(r) - 100) > 0.01) return setError(`${r.name}: its parts add up to ${sumOf(r)}%, not 100%.`);
       funds.push({
         id: r.id,
         name: r.name.trim(),
         ticker: r.ticker.trim() || null,
-        updated: r.updated ?? "",
-        ...(Object.fromEntries(ASSET_CLASSES.map((c) => [c, Number(r[c])])) as Record<AssetClass, number>),
+        ...(Object.fromEntries(ASSET_CLASSES.map((c, k) => [c, mix[k]])) as Record<AssetClass, number>),
       });
     }
     setBusy(true);
@@ -617,101 +619,84 @@ function FundsDialog({
           over the years, so a mix over a year old is flagged.
         </p>
         {rows.length > 0 && (
-          <table className="grid-table funds-table">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Ticker</th>
-                {ASSET_CLASSES.map((c) => (
-                  <th key={c} className="num">
-                    {CLASS_LABEL[c].replace(" stocks", "")}
-                  </th>
-                ))}
-                <th className="num">Total</th>
-                <th aria-label="Remove" />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, i) => {
-                const old = r.updated && (now - Date.parse(r.updated)) / 86_400_000 > STALE_MIX_DAYS;
-                return (
-                  <tr key={r.id}>
-                    <td>
-                      <input
-                        value={r.name}
-                        maxLength={80}
-                        placeholder="Like Total US stock (VTI)"
-                        onChange={(e) => set(i, { name: e.target.value })}
-                        aria-label="Fund name"
-                        autoFocus={!r.name}
-                      />
-                      {old && <span className="pill up">mix from {longDay(r.updated!)}: check it</span>}
-                      {r.guessed && (
-                        <span className="pill up">from a download; mix guessed from its name: check it</span>
-                      )}
-                    </td>
-                    <td>
-                      <input
-                        className="ticker"
-                        value={r.ticker}
-                        maxLength={12}
-                        onChange={(e) => set(i, { ticker: e.target.value })}
-                        aria-label="Ticker"
-                      />
-                    </td>
-                    {ASSET_CLASSES.map((c) => (
-                      <td key={c} className="num">
+          <div className="funds-scroll">
+            <table className="grid-table funds-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Ticker</th>
+                  {ASSET_CLASSES.map((c) => (
+                    <th key={c} className="num">
+                      {CLASS_LABEL[c].replace(" stocks", "")}
+                    </th>
+                  ))}
+                  <th className="num">Total</th>
+                  <th aria-label="Remove" />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => {
+                  const old = r.updated && (now - Date.parse(r.updated)) / 86_400_000 > STALE_MIX_DAYS;
+                  return (
+                    <tr key={r.id}>
+                      <td>
                         <input
-                          inputMode="decimal"
-                          className="pct"
-                          value={r[c]}
-                          onChange={(e) => set(i, { [c]: e.target.value })}
-                          aria-label={`${CLASS_LABEL[c]} %`}
+                          value={r.name}
+                          maxLength={80}
+                          placeholder="Like Total US stock (VTI)"
+                          onChange={(e) => set(i, { name: e.target.value })}
+                          aria-label="Fund name"
+                          autoFocus={!r.name}
+                        />
+                        {old && <span className="pill up">mix from {longDay(r.updated!)}: check it</span>}
+                        {r.guessed && (
+                          <span className="pill up">from a download; mix guessed from its name: check it</span>
+                        )}
+                      </td>
+                      <td>
+                        <input
+                          className="ticker"
+                          value={r.ticker}
+                          maxLength={12}
+                          onChange={(e) => set(i, { ticker: e.target.value })}
+                          aria-label="Ticker"
                         />
                       </td>
-                    ))}
-                    <td className={`num${Math.abs(sumOf(r) - 100) > 0.01 ? " warn-text" : ""}`}>
-                      {Math.round(sumOf(r) * 100) / 100}%
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="link"
-                        aria-label="Remove"
-                        disabled={used.has(r.id)}
-                        title={used.has(r.id) ? "An account holds it: take it out there first" : undefined}
-                        onClick={() => setRows(rows.filter((_, j) => j !== i))}
-                      >
-                        ×
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      {ASSET_CLASSES.map((c) => (
+                        <td key={c} className="num">
+                          <input
+                            inputMode="decimal"
+                            className="pct"
+                            value={r[c]}
+                            onChange={(e) => set(i, { [c]: e.target.value })}
+                            aria-label={`${CLASS_LABEL[c]} %`}
+                          />
+                        </td>
+                      ))}
+                      <td className={`num${Math.abs(sumOf(r) - 100) > 0.01 ? " warn-text" : ""}`}>
+                        {Math.round(sumOf(r) * 100) / 100}%
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="link"
+                          aria-label="Remove"
+                          disabled={used.has(r.id)}
+                          title={used.has(r.id) ? "An account holds it: take it out there first" : undefined}
+                          onClick={() => setRows(rows.filter((_, j) => j !== i))}
+                        >
+                          ×
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
         <p>
-          <button
-            type="button"
-            className="link"
-            onClick={() =>
-              setRows([
-                ...rows,
-                {
-                  id: crypto.randomUUID().slice(0, 8),
-                  name: "",
-                  ticker: "",
-                  guessed: false,
-                  updated: null,
-                  us: "100",
-                  intl: "0",
-                  bonds: "0",
-                  cash: "0",
-                },
-              ])
-            }
-          >
+          <button type="button" className="link" onClick={() => setRows([...rows, newRow()])}>
             Add a fund
           </button>
         </p>

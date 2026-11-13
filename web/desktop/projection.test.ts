@@ -171,12 +171,12 @@ test("what if: a cost comes out of saving before retirement and adds to spending
 });
 
 test("what if: spending more now costs at retirement, and retiring later can make it up", () => {
-  const w = whatIf(plan, { once: 40_000_00 }, 400);
+  const w = whatIf(plan, { once: 40_000_00 }, undefined, undefined, 400);
   assert.ok(w.atRetirement[1] < w.atRetirement[0]);
   assert.ok(w.lasts[1] <= w.lasts[0]);
   assert.ok(w.canSpend[1] < w.canSpend[0]);
   assert.ok(w.retireLater !== null && w.retireLater > 0 && w.retireLater < 10, String(w.retireLater));
-  const none = whatIf(plan, { once: 0 }, 400);
+  const none = whatIf(plan, { once: 0 }, undefined, undefined, 400);
   assert.equal(none.retireLater, 0);
   assert.deepEqual(none.canSpend[0], none.canSpend[1]);
 });

@@ -606,6 +606,8 @@ export interface Holdings {
   /** Percent in stocks, and percent of the stocks that's international. */
   target: { stocks: number; intl: number } | null;
 }
+/** What the page sends to save: a fund's `updated` is the server's to set. */
+export type HoldingsInput = Omit<Holdings, "funds"> & { funds: Omit<Fund, "updated">[] };
 /** Cents in each class, plus what's in accounts with no holdings entered. */
 export type Mix = Record<AssetClass | "unknown", number>;
 const emptyMix = (): Mix => ({ us: 0, intl: 0, bonds: 0, cash: 0, unknown: 0 });
@@ -639,9 +641,7 @@ export function allocation(worth: Worth, owner: string | null = null) {
       } else mix.unknown = balance;
       return { account: a, balance, balanceDate: last?.date ?? null, held, mix };
     });
-  const total = emptyMix();
-  for (const a of accounts) for (const k of Object.keys(total) as (keyof Mix)[]) total[k] += a.mix[k];
-  return { accounts, total };
+  return { accounts, total: sumMixes(accounts.map((a) => a.mix)) };
 }
 
 export interface HeldLine {
@@ -660,17 +660,12 @@ export interface Held {
   lines: HeldLine[];
 }
 
-/**
- * A download line's fund: by ticker, then by the same name, then a fund with no ticker whose
- * name has the symbol in it as a word, like "Total US stock (VTI)".
- */
+/** A download line's fund: by ticker, or else by the same name. */
 export function matchFund(line: { symbol: string | null; name: string }, funds: Fund[]): Fund | null {
   const sym = line.symbol?.toUpperCase();
-  const word = sym ? new RegExp(`(^|[^A-Z0-9])${sym.replace(/[.-]/g, "\\$&")}([^A-Z0-9]|$)`) : null;
   return (
     (sym && funds.find((f) => f.ticker?.toUpperCase() === sym)) ||
     funds.find((f) => f.name.trim().toLowerCase() === line.name.trim().toLowerCase()) ||
-    (word && funds.find((f) => !f.ticker && word.test(f.name.toUpperCase()))) ||
     null
   );
 }
@@ -705,6 +700,15 @@ export function holdingsOf(
 }
 
 export const mixTotal = (m: Mix) => m.us + m.intl + m.bonds + m.cash + m.unknown;
+
+export function sumMixes(mixes: Mix[]): Mix {
+  const total = emptyMix();
+  for (const m of mixes) for (const k of Object.keys(total) as (keyof Mix)[]) total[k] += m[k];
+  return total;
+}
+
+/** The share of a mix in stocks. Money with nothing entered counts as stocks, as it did before holdings. */
+export const inStocks = (m: Mix) => (mixTotal(m) > 0 ? (m.us + m.intl + m.unknown) / mixTotal(m) : 1);
 
 /** The three things a target sets: US stocks, international stocks, and bonds with cash. */
 export type Bucket = "us" | "intl" | "safe";
@@ -991,7 +995,7 @@ const weighted = (rows: PriceChange[]) => {
  * buy, which is why only places with a few visits each time count, and big jumps are left out.
  */
 export function priceChanges(txns: Txn[], income: string, months = 3) {
-  const spend = txns.filter((t) => t.category !== income && t.cents > 0);
+  const spend = txns.filter((t) => isSpending(t, income) && t.cents > 0);
   if (!spend.length) return null;
   const last = monthOf(spend[0].date);
   const first = monthOf(spend[spend.length - 1].date);

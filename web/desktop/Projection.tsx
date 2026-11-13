@@ -17,7 +17,7 @@ import {
   type Projection,
   type WhatIf as WhatIfResult,
 } from "./projection";
-import { money, moneyCompact, moneyRound } from "./format";
+import { money, moneyCompact, moneyRound, parseMoney } from "./format";
 
 const OLD_KEY = "insights-projection"; // where the first version kept them, in the browser
 const HEIGHT = 260;
@@ -297,7 +297,7 @@ export default function Projection({
             )}
           </p>
           <FanChart result={result} retireAge={plan.retireAge} />
-          <WhatIf plan={plan} />
+          <WhatIf plan={plan} result={result} canSpend={canSpend} />
         </>
       )}
     </section>
@@ -470,11 +470,11 @@ function later(years: number): string {
  * What a big purchase or a new monthly cost does to the plan: less at retirement, the odds,
  * and what it takes to make up for it (spend less later, or retire later).
  */
-function WhatIf({ plan }: { plan: Plan }) {
+function WhatIf({ plan, result, canSpend }: { plan: Plan; result: Projection; canSpend: number | null }) {
   const [how, setHow] = useState<"once" | "monthly">("once");
   const [amount, setAmount] = useState("");
   const [years, setYears] = useState("");
-  const cents = Math.round((Number(amount.replace(/[$,\s]/g, "")) || 0) * 100);
+  const cents = Math.max(0, parseMoney(amount) ?? 0);
   const yearsN = years.trim() ? Math.max(1, Math.round(Number(years) || 0)) : null;
   const change: Change | null =
     cents > 0 ? (how === "once" ? { once: cents } : { monthly: cents, years: yearsN }) : null;
@@ -484,14 +484,14 @@ function WhatIf({ plan }: { plan: Plan }) {
   const [shown, setShown] = useState<{ key: string; w: WhatIfResult } | null>(null);
   useEffect(() => {
     if (!change) return;
-    const t = setTimeout(() => setShown({ key, w: whatIf(plan, change) }), 350);
+    const t = setTimeout(() => setShown({ key, w: whatIf(plan, change, result, canSpend ?? undefined) }), 350);
     return () => clearTimeout(t);
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const w = change && shown?.key === key ? shown.w : null;
 
   const retiring = plan.retireAge > plan.age;
   const what =
-    change && "once" in change
+    how === "once"
       ? `Spending ${moneyRound(cents)} now`
       : `Spending ${moneyRound(cents)} a month ${yearsN ? `for ${yearsN} year${yearsN === 1 ? "" : "s"}` : "from now on"}`;
 

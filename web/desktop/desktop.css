@@ -394,6 +394,7 @@ kbd {
 }
 .panel-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
@@ -412,7 +413,8 @@ kbd {
 }
 .legend {
   display: flex;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 4px 14px;
   color: var(--text-2);
   font-size: 12px;
 }
@@ -1608,7 +1610,8 @@ tr.closed td {
   .main {
     padding: 16px;
   }
-  .spark-col {
+  .spark-col,
+  .div-col {
     display: none;
   }
 }
@@ -2082,8 +2085,11 @@ ul.bars {
 /* What you own: the investment accounts by asset class. The class colours reuse the net
    worth groups' (validated together for colour-blindness, both themes); "not entered" is
    grey with a hatch, so it never reads as a class. */
-.holdings .panel-head .grow {
+.panel-head .grow {
   flex: 1;
+}
+.holdings .cell-sub {
+  overflow-wrap: anywhere;
 }
 .holdings-lede {
   margin: 0 0 10px;
@@ -2179,7 +2185,7 @@ dialog.export.wide {
 }
 .funds-table td:first-child input {
   width: 100%;
-  min-width: 14em;
+  min-width: 8em;
 }
 .holdings-lines select,
 .holdings-lines input {
@@ -2229,9 +2235,6 @@ dialog.export.wide {
   align-items: center;
   gap: 6px;
 }
-.whatif-years {
-  width: 4em;
-}
 .whatif-result {
   margin: 10px 0 0;
   max-width: 70ch;
@@ -2244,4 +2247,7 @@ dialog.export.wide {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-2);
+}
+.funds-scroll {
+  overflow-x: auto;
 }

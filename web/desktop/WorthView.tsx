@@ -7,7 +7,7 @@ import {
   allocation,
   ASSET_GROUPS,
   balanceAt,
-  mixTotal,
+  inStocks,
   monthOf,
   monthRange,
   pointsFor,
@@ -23,7 +23,7 @@ import {
   type Worth,
 } from "./analytics";
 import Lede, { Fig } from "./Lede";
-import { dayLabel, money, moneyRound, monthName, parseMoney, percent, personLabel } from "./format";
+import { longDay, money, moneyRound, monthName, parseMoney, percent, personLabel } from "./format";
 import Holdings from "./Holdings";
 import { useModal } from "./useModal";
 import { Sparkline } from "./MonthChart";
@@ -48,7 +48,6 @@ const KIND_DEFAULT = {
   investment: { name: "Investments", type: "investment" },
 };
 const STALE_DAYS = 45;
-const longDay = (d: string) => `${dayLabel(d)}, ${d.slice(0, 4)}`;
 
 type Editing = { account?: Account; prefill?: Partial<Account> } | null;
 
@@ -67,16 +66,18 @@ export default function WorthView({ txns, income }: { txns: Txn[]; income: strin
       .catch((e: Error) => setError(`Couldn't load balances: ${e.message}`));
   }, []);
 
-  async function change(body: Record<string, unknown>) {
-    const r = await fetch("/api/worth", {
+  /** POST to the page's server; the reply, or an error saying why not. */
+  async function post(path: string, body: unknown) {
+    const r = await fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
     const data = await r.json().catch(() => null);
     if (!r.ok) throw new Error(data?.error ?? `Couldn't save (the server said ${r.status}).`);
-    setWorth(data as Worth);
+    return data;
   }
+  const change = async (body: Record<string, unknown>) => setWorth((await post("/api/worth", body)) as Worth);
 
   const months = useMemo(() => (worth ? worthMonths(worth) : []), [worth]);
   // Many people look at net worth without the home: property and mortgages can be left out together.
@@ -95,19 +96,14 @@ export default function WorthView({ txns, income }: { txns: Txn[]; income: strin
     [txns, yearOfTxns.join()], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  // Of the invested money, how much is in stocks, from what the funds hold. Anything with
-  // nothing entered counts as stocks, as it did before holdings.
-  const investedInStocks = useMemo(() => {
-    if (!worth) return 1;
-    const m = allocation(worth).total;
-    const t = mixTotal(m);
-    return t > 0 ? (m.us + m.intl + m.unknown) / t : 1;
-  }, [worth]);
+  // Of the invested money, how much is in stocks, from what the funds hold.
+  const investedInStocks = useMemo(() => (worth ? inStocks(allocation(worth).total) : 1), [worth]);
 
   if (error) return <p className="warn">{error}</p>;
   if (!worth) return <p className="muted">Reading balances from your statements…</p>;
 
   const me = worth.me;
+  const liquid = now ? now.groups.cash + now.groups.invested + now.groups.retirement : 0;
   const who = (p: string) => (p === "joint" ? "Joint" : personLabel(p, me));
   const suggestions = unlinked(worth);
   const latest = rows[rows.length - 1];
@@ -223,33 +219,18 @@ export default function WorthView({ txns, income }: { txns: Txn[]; income: strin
             worth={worth}
             owner={owner}
             who={who}
-            onSave={async (holdings) => {
-              const r = await fetch("/api/holdings", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(holdings),
-              });
-              const data = await r.json().catch(() => null);
-              if (!r.ok) throw new Error(data?.error ?? `Couldn't save (the server said ${r.status}).`);
-              setWorth({ ...worth, holdings: data as HoldingsDoc });
-            }}
+            onSave={async (holdings) =>
+              setWorth({ ...worth, holdings: (await post("/api/holdings", holdings)) as HoldingsDoc })
+            }
           />
 
           {now && (
             <Projection
-              start={now.groups.cash + now.groups.invested + now.groups.retirement - (now.groups.debt - now.mortgage)}
+              start={liquid - (now.groups.debt - now.mortgage)}
               stockShare={
-                now.groups.cash + now.groups.invested + now.groups.retirement > 0
-                  ? ((now.groups.invested + now.groups.retirement) /
-                      (now.groups.cash + now.groups.invested + now.groups.retirement)) *
-                    investedInStocks
-                  : 0.8
+                liquid > 0 ? ((now.groups.invested + now.groups.retirement) / liquid) * investedInStocks : 0.8
               }
-              pretaxShare={
-                now.groups.cash + now.groups.invested + now.groups.retirement > 0
-                  ? now.groups.retirement / (now.groups.cash + now.groups.invested + now.groups.retirement)
-                  : 0
-              }
+              pretaxShare={liquid > 0 ? now.groups.retirement / liquid : 0}
               saved={worth.projection ?? {}}
               onSave={async (typed) => {
                 const r = await fetch("/api/projection", {

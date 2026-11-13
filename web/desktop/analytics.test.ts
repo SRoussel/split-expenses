@@ -23,7 +23,6 @@ import {
   latestNetWorth,
   allocation,
   fundsFor,
-  matchFund,
   priceChanges,
   towardTarget,
   worthMonths,
@@ -596,20 +595,6 @@ test("holdings: a newer download fills an account in, matching its funds by tick
     cash: 0,
     unknown: 1_000_00,
   });
-  assert.equal(
-    matchFund({ symbol: "VXUS", name: "Vanguard Total International" }, [
-      { id: "x", name: "Total intl (VXUS)", ticker: null, us: 0, intl: 100, bonds: 0, cash: 0, updated: "" },
-    ])?.id,
-    "x",
-    "the ticker in a fund's name",
-  );
-  assert.equal(
-    matchFund({ symbol: "VT", name: "Vanguard Total World" }, [
-      { id: "x", name: "Total intl (VXUS)", ticker: null, us: 0, intl: 100, bonds: 0, cash: 0, updated: "" },
-    ]),
-    null,
-    "as a whole word only",
-  );
   // Typed on the same day or later wins.
   worth.holdings!.accounts.brk.date = "2026-11-08";
   assert.equal(allocation(worth).accounts[0].held?.source, "typed");

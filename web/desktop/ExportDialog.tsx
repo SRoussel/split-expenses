@@ -16,14 +16,13 @@ import {
   type Txn,
   type Worth,
 } from "./analytics";
-import { dayLabel, money, monthName, moneyRound, personLabel } from "./format";
+import { longDay, money, monthName, moneyRound, personLabel } from "./format";
 
 // The desktop app opens the page with ?app; there the server saves the file, since the
 // app's window doesn't do browser downloads.
 const IN_APP = new URLSearchParams(location.search).has("app");
 
 const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-const longDay = (d: string) => `${dayLabel(d)}, ${d.slice(0, 4)}`;
 const shortDate = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(2, 4)}`;
 
 /** An upload in the app, as split-insights reports it ("me" is the key's owner). */
@@ -378,8 +377,9 @@ function PersonPart({
   );
   // Shared expenses before the app's starting balance are already in it, so they stay out.
   const sharedFrom = balanceStarts && balanceStarts > range.from ? balanceStarts : null;
-  const shared = picked.filter((t) => t.kind === "shared" && (!sharedFrom || t.date >= sharedFrom));
-  const leftOut = sharedFrom ? picked.filter((t) => t.kind === "shared" && t.date < sharedFrom) : [];
+  const allShared = picked.filter((t) => t.kind === "shared");
+  const shared = sharedFrom ? allShared.filter((t) => t.date >= sharedFrom) : allShared;
+  const leftOut = sharedFrom ? allShared.filter((t) => t.date < sharedFrom) : [];
   const mine = personal ? picked.filter((t) => t.kind === "personal") : [];
   const sum = (rows: Txn[]) => rows.reduce((n, t) => n + t.cents, 0);
   const sharedTotal = sum(shared);

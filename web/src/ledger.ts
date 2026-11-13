@@ -477,11 +477,6 @@ export interface StatementImport {
 }
 
 /**
- * The request an import sends: the name, the period, and month/category totals,
- * plus who paid, the split, and whose statement it is. Counts and anything else
- * stay on screen.
- */
-/**
  * Takes out shared months from before the starting balance's day: what was owed then is already
  * in it. A summary only has totals per month, so a month the day falls inside can't be split:
  * that month comes back as `mixed`, and its shared part shouldn't be imported. Starting on the
@@ -497,28 +492,17 @@ export function trimSharedBefore(
   const mixed = !startsOn.endsWith("-01") && groups.some((m) => cut in m) ? cut : null;
   const droppedMonths = new Set<string>();
   let droppedCents = 0;
-  const trim = (months: MonthTotals): MonthTotals => {
-    const kept: MonthTotals = {};
-    for (const [m, cats] of Object.entries(months)) {
-      if (m >= cut) kept[m] = cats;
-      else {
-        droppedMonths.add(m);
-        droppedCents += Object.values(cats).reduce((a, b) => a + b, 0);
-      }
-    }
-    return kept;
+  // A group (the shared part, or one split) without the months before the cut; null when
+  // nothing's owed in what's left (returns only).
+  const trim = <G extends { months: MonthTotals; totalCents: number }>(g: G): G | null => {
+    const months = Object.fromEntries(Object.entries(g.months).filter(([m]) => m >= cut));
+    for (const m of Object.keys(g.months)) if (m < cut) droppedMonths.add(m);
+    const total = sumMonths(months);
+    droppedCents += g.totalCents - total;
+    return total > 0 ? { ...g, totalCents: total, months } : null;
   };
-  let shared = summary.shared;
-  if (shared) {
-    const months = trim(shared.months);
-    const total = sumMonths(months);
-    shared = total > 0 ? { ...shared, totalCents: total, months } : null; // returns only: nothing owed
-  }
-  const splits = summary.splits.flatMap((g) => {
-    const months = trim(g.months);
-    const total = sumMonths(months);
-    return total > 0 ? [{ ...g, totalCents: total, months }] : [];
-  });
+  const shared = summary.shared && trim(summary.shared);
+  const splits = summary.splits.map(trim).filter((g) => g !== null);
   const sharedFrom = startsOn <= summary.end ? startsOn : summary.end;
   return {
     summary: { ...summary, shared, splits, sharedFrom: mixed ? summary.sharedFrom : sharedFrom },
@@ -527,6 +511,11 @@ export function trimSharedBefore(
   };
 }
 
+/**
+ * The request an import sends: the name, the period, and month/category totals,
+ * plus who paid, the split, and whose statement it is. Counts and anything else
+ * stay on screen.
+ */
 export function summaryToImport(
   summary: ImportSummary,
   choices: {
