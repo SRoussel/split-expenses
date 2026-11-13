@@ -109,6 +109,7 @@ def balance_from_ofx(text):
 RUNNING_COLUMNS = ("running bal.", "running balance", "balance", "ledger balance", "available balance")
 VALUE_COLUMNS = ("current value", "market value", "total value", "ending value", "value", "market value ($)")
 ACCOUNT_COLUMNS = ("account number", "account", "account name", "acct", "account #")
+MAX_FUND_LINES = 40  # funds kept from one account's holdings download
 SYMBOL_COLUMNS = ("symbol", "ticker", "symbol/cusip", "ticker symbol")
 NAME_COLUMNS = ("description", "security description", "investment name", "fund name", "security name", "name")
 DATE_COLUMNS = ("date", "transaction date", "posted date", "posting date", "post date", "trans. date")
@@ -222,9 +223,9 @@ def holdings_total(rows, value_i, account_i, text, filename, file_date, names=(N
     out = []
     for ref, c in totals.items():
         found = {"ref": ref, "kind": "investment", "date": date, "cents": c}
-        # Only when the funds add up to the total: otherwise some rows weren't funds.
-        if lines.get(ref) and sum(x["cents"] for x in lines[ref]) == c:
-            found["lines"] = lines[ref][:40]
+        # Only when the funds add up to the total (otherwise some rows weren't funds), and not too many.
+        if lines.get(ref) and len(lines[ref]) <= MAX_FUND_LINES and sum(x["cents"] for x in lines[ref]) == c:
+            found["lines"] = lines[ref]
         out.append(found)
     return out
 

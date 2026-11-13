@@ -426,6 +426,7 @@ class FakeApp(BaseHTTPRequestHandler):
     KEY = "split_" + "k" * 43
     calls = []
     fail_import = False
+    balance_starts = None
 
     def reply(self, status, data):
         body = json.dumps(data).encode()
@@ -453,6 +454,7 @@ class FakeApp(BaseHTTPRequestHandler):
                     "uploads": [
                         {"id": "b1", "person_id": "u-me", "name": "Old", "start": "2026-01-15", "end": "2026-02-03"}
                     ],
+                    "balance_starts": FakeApp.balance_starts,
                 },
             )
         if self.path == "/api/desktop/import":
@@ -486,7 +488,7 @@ class SendToAppTest(unittest.TestCase):
         write(self.root / "data" / "jordan", "split_transactions.csv", [["2026-01-20", "30.00", "CAFE", "dining"]], 100)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeApp)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        FakeApp.calls, FakeApp.fail_import = [], False
+        FakeApp.calls, FakeApp.fail_import, FakeApp.balance_starts = [], False, None
         self.connect(FakeApp.KEY)
 
     def tearDown(self):
@@ -523,6 +525,15 @@ class SendToAppTest(unittest.TestCase):
         self.assertEqual(payload["personal"], {"person_id": "u-me", "months": expected["personal"]["months"]})
         self.assertEqual(out["summary"], expected)
         self.assertIn(("me", "sent to the app"), [(e["person"], e["from"]) for e in sent(self.root)])
+
+    def test_the_apps_starting_balance_day_decides_what_shared_goes(self):
+        FakeApp.balance_starts = "2026-02-01"
+        body = {"person": "me", "start": "2000-01-01", "end": "2100-01-01", "shared_from": "1999-01-01"}
+        out = send_to_app(self.root, body)
+        self.assertEqual(out["summary"]["shared_from"], "2026-02-01", "the app's day, not the page's")
+        payload = [c for c in FakeApp.calls if c[1] == "/api/desktop/import"][-1][2]
+        self.assertTrue(all(m >= "2026-02" for m in payload["shared"]["months"]))
+        self.assertEqual(app_status(self.root)["balance_starts"], "2026-02-01")
 
     def test_budgets_go_along_once_set_here_and_on_their_own(self):
         send_to_app(self.root, {"person": "me", "start": "2000-01-01", "end": "2100-01-01"})
@@ -1038,3 +1049,19 @@ class HoldingsTest(unittest.TestCase):
         insights.change_worth(self.root, {"op": "delete", "id": self.acct})
         h = insights.worth(self.root)["holdings"]
         self.assertEqual((h["accounts"], [f["id"] for f in h["funds"]]), ({}, ["vti"]))
+
+    def test_reading_leaves_out_only_what_is_broken(self):
+        insights.save_holdings(self.root, self.doc())
+        path = self.root / "desktop-data" / "holdings.json"
+        data = json.loads(path.read_text())
+        data["funds"].append({"id": "bad", "name": "Half", "us": 50, "intl": 0, "bonds": 0, "cash": 0})
+        data["accounts"]["gone"] = {"date": "2026-11-01", "lines": [{"fund": "vti", "cents": 1}]}
+        path.write_text(json.dumps(data))
+        h = insights.worth(self.root)["holdings"]
+        self.assertEqual([f["id"] for f in h["funds"]], ["vti"], "the bad fund is left out, not everything")
+        self.assertEqual(list(h["accounts"]), [self.acct])
+        self.assertEqual(h["target"], {"stocks": 80, "intl": 30})
+
+    def test_a_ticker_in_the_name_fills_in_the_ticker(self):
+        saved = insights.save_holdings(self.root, self.doc(funds=[{**self.fund, "name": "Total US stock (vti)"}]))
+        self.assertEqual(saved["funds"][0]["ticker"], "VTI")

@@ -599,15 +599,12 @@ def summary_for(root, body):
     if not isinstance(body, dict):
         raise ValueError("bad request")
     person, start, end = body.get("person"), body.get("start"), body.get("end")
-    for d in (start, end):
-        if not isinstance(d, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d):
-            raise ValueError("dates must look like 2026-01-31")
+    if not (balances.valid_date(start) and balances.valid_date(end)):
+        raise ValueError("dates must look like 2026-01-31")
     if start > end:
         raise ValueError("the start date is after the end date")
     shared_from = body.get("shared_from")
-    if shared_from is not None and (
-        not isinstance(shared_from, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", shared_from)
-    ):
+    if shared_from is not None and not balances.valid_date(shared_from):
         raise ValueError("bad starting balance date")
     name = body.get("name")
     if name is not None:
@@ -767,7 +764,7 @@ def app_status(root):
         "connected": True,
         "url": cfg["url"],
         "uploads": uploads,
-        "balance_starts": starts if isinstance(starts, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", starts) else None,
+        "balance_starts": starts if balances.valid_date(starts) else None,
     }
 
 
@@ -796,12 +793,15 @@ def send_to_app(root, body):
     if (
         not isinstance(replace, list)
         or len(replace) > 20
-        or not all(isinstance(i, str) and re.fullmatch(r"[\w-]{1,64}", i) for i in replace)
+        or not all(isinstance(i, str) and re.fullmatch(ID_RE, i) for i in replace)
     ):
         raise ValueError("bad list of uploads to replace")
-    person, summary = summary_for(root, body)
-
     household = app_call(cfg, "GET", "/api/desktop/household")
+    # Shared expenses before the app's starting balance stay out: the app says when that is,
+    # not the page, which may have loaded before it was set.
+    starts = household.get("balance_starts")
+    person, summary = summary_for(root, {**body, "shared_from": starts if balances.valid_date(starts) else None})
+
     members = {m["user_id"]: m for m in household.get("members", []) if isinstance(m, dict) and "user_id" in m}
     others = [i for i in members if i != household.get("me")]
     person_id = household.get("me") if person == ME else (others[0] if len(others) == 1 else None)
@@ -877,6 +877,18 @@ def worth(root):
     people = sorted({t["person"] for t in load(root)["transactions"]} | {ME})
     data = balances.read_accounts(desktop_file(root, "accounts.json"))
     found, problems = balances.statement_balances(root, ME, desktop_file(root, "statement-balances.json"))
+    # Only an account's latest holdings download says what it holds now; older ones are just balances.
+    latest = {}
+    for f in found:
+        key = (f["ref"], f["person"])
+        if f.get("lines") and (key not in latest or f["date"] >= latest[key]["date"]):
+            latest[key] = f
+    found = [
+        f
+        if "lines" not in f or latest.get((f["ref"], f["person"])) is f
+        else {k: v for k, v in f.items() if k != "lines"}
+        for f in found
+    ]
     return {
         **data,
         "found": found,
@@ -907,83 +919,108 @@ def change_worth(root, body):
 # download newer than what's typed for an account is used instead.
 
 MIX = ("us", "intl", "bonds", "cash")
-MAX_FUNDS = 100
-MAX_LINES = 40
 ID_RE = r"[\w-]{1,64}"
+MAX_FUNDS = 100
+MAX_LINES = balances.MAX_FUND_LINES
 
 
 def _pct(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 100
 
 
-def clean_holdings(body, account_ids, before=None, today=None):
-    """Check a whole holdings document from the page; raises ValueError on anything off."""
-    if not isinstance(body, dict) or not set(body) <= {"funds", "accounts", "target"}:
+def clean_fund(f, old, today):
+    """One fund as saved: raises ValueError on anything off. Its "updated" is kept while its mix stays."""
+    if not isinstance(f, dict) or not isinstance(f.get("id"), str) or not re.fullmatch(ID_RE, f["id"]):
+        raise ValueError("bad fund")
+    name = " ".join(f["name"].split())[:80] if isinstance(f.get("name"), str) else ""
+    if not name:
+        raise ValueError("each fund needs a name")
+    if not all(_pct(f.get(k)) for k in MIX) or abs(sum(f[k] for k in MIX) - 100) > 0.01:
+        raise ValueError(f"{name}: its mix has to add up to 100%")
+    ticker = f.get("ticker")
+    if ticker in ("", None):
+        # Funds saved before tickers often have one in their name, like "Total US stock (VTI)".
+        found = re.search(r"\(([A-Za-z0-9.-]{1,12})\)\s*$", name)
+        ticker = found.group(1).upper() if found else None
+    elif not isinstance(ticker, str) or not re.fullmatch(r"[A-Za-z0-9.-]{1,12}", ticker.strip()):
+        raise ValueError(f"{name}: a ticker is letters and digits, like VTI")
+    else:
+        ticker = ticker.strip().upper()
+    mix = {k: f[k] for k in MIX}
+    prev = old.get(f["id"]) or {}
+    same = bool(prev) and all(prev.get(k) == mix[k] for k in MIX)
+    updated = (same and prev.get("updated")) or today
+    return {"id": f["id"], "name": name, "ticker": ticker, **mix, "updated": updated}
+
+
+def clean_account_holdings(h, fund_ids):
+    """One account's holdings: raises ValueError on anything off."""
+    if not isinstance(h, dict) or set(h) != {"date", "lines"} or not balances.valid_date(h["date"]):
+        raise ValueError("bad holdings")
+    lines = h["lines"]
+    if not isinstance(lines, list) or len(lines) > MAX_LINES:
+        raise ValueError("bad holdings")
+    clean = []
+    for line in lines:
+        if not isinstance(line, dict) or set(line) != {"fund", "cents"} or line["fund"] not in fund_ids:
+            raise ValueError("a holding names a fund that isn't in the list")
+        c = line["cents"]
+        if not isinstance(c, int) or isinstance(c, bool) or not 0 < c <= 10**13:
+            raise ValueError("each holding needs an amount above zero")
+        clean.append({"fund": line["fund"], "cents": c})
+    return {"date": h["date"], "lines": clean}
+
+
+def clean_holdings(body, account_ids, before=None, today=None, strict=True):
+    """Check a whole holdings document. Strict (what the page sends) raises ValueError on anything
+    off; otherwise (reading the file) anything off is left out, one fund or account at a time, so
+    one bad row never empties the rest."""
+    if not isinstance(body, dict) or (strict and not set(body) <= {"funds", "accounts", "target"}):
         raise ValueError("expected funds, accounts and a target")
     today = today or datetime.now().strftime("%Y-%m-%d")
-    old = {f["id"]: f for f in (before or {}).get("funds", [])}
+    old = {f["id"]: f for f in (before or {}).get("funds", []) if isinstance(f, dict) and "id" in f}
+
+    def each(items, clean):
+        for item in items:
+            try:
+                yield clean(item)
+            except (ValueError, TypeError, KeyError, AttributeError):
+                if strict:
+                    raise
+
     funds_in = body.get("funds", [])
-    if not isinstance(funds_in, list) or len(funds_in) > MAX_FUNDS:
+    if not isinstance(funds_in, list) or (strict and len(funds_in) > MAX_FUNDS):
         raise ValueError("bad list of funds")
-    funds = []
-    for f in funds_in:
-        if not isinstance(f, dict) or not isinstance(f.get("id"), str) or not re.fullmatch(ID_RE, f["id"]):
-            raise ValueError("bad fund")
-        name = " ".join(str(f.get("name", "")).split())[:80] if isinstance(f.get("name"), str) else ""
-        if not name:
-            raise ValueError("each fund needs a name")
-        if not all(_pct(f.get(k)) for k in MIX) or abs(sum(f[k] for k in MIX) - 100) > 0.01:
-            raise ValueError(f"{name}: its mix has to add up to 100%")
-        if any(g["id"] == f["id"] for g in funds):
-            raise ValueError("two funds with the same id")
-        ticker = f.get("ticker")
-        if ticker in ("", None):
-            ticker = None
-        elif not isinstance(ticker, str) or not re.fullmatch(r"[A-Za-z0-9.-]{1,12}", ticker.strip()):
-            raise ValueError(f"{name}: a ticker is letters and digits, like VTI")
-        else:
-            ticker = ticker.strip().upper()
-        if ticker and any(g.get("ticker") == ticker for g in funds):
-            raise ValueError(f"two funds with the ticker {ticker}")
-        mix = {k: f[k] for k in MIX}
-        prev = old.get(f["id"])
-        updated = prev.get("updated") or today if prev and all(prev.get(k) == mix[k] for k in MIX) else today
-        funds.append({"id": f["id"], "name": name, "ticker": ticker, **mix, "updated": updated})
+    funds, tickers = [], set()
+    for f in each(funds_in[:MAX_FUNDS], lambda f: clean_fund(f, old, today)):
+        dup = "id" if f["id"] in {g["id"] for g in funds} else "ticker" if f["ticker"] in tickers else None
+        if dup and strict:
+            raise ValueError(f"two funds with the same {dup}")
+        if not dup:
+            funds.append(f)
+            if f["ticker"]:
+                tickers.add(f["ticker"])
     fund_ids = {f["id"] for f in funds}
 
     accounts_in = body.get("accounts", {})
     if not isinstance(accounts_in, dict):
         raise ValueError("bad accounts")
+    if strict and any(acct not in account_ids for acct in accounts_in):
+        raise ValueError("unknown account")
     accounts = {}
-    for acct, h in accounts_in.items():
-        if acct not in account_ids:
-            raise ValueError("unknown account")
-        if not isinstance(h, dict) or set(h) != {"date", "lines"}:
-            raise ValueError("bad holdings")
-        if not isinstance(h["date"], str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", h["date"]):
-            raise ValueError("bad holdings date")
-        lines = h["lines"]
-        if not isinstance(lines, list) or len(lines) > MAX_LINES:
-            raise ValueError("bad holdings")
-        clean = []
-        for line in lines:
-            if not isinstance(line, dict) or set(line) != {"fund", "cents"} or line["fund"] not in fund_ids:
-                raise ValueError("a holding names a fund that isn't in the list")
-            c = line["cents"]
-            if not isinstance(c, int) or isinstance(c, bool) or not 0 < c <= 10**13:
-                raise ValueError("each holding needs an amount above zero")
-            clean.append({"fund": line["fund"], "cents": c})
-        if clean:
-            accounts[acct] = {"date": h["date"], "lines": clean}
+    known = [(acct, h) for acct, h in accounts_in.items() if acct in account_ids]
+    for acct, h in each(known, lambda item: (item[0], clean_account_holdings(item[1], fund_ids))):
+        if h["lines"]:
+            accounts[acct] = h
 
     target = body.get("target")
-    if target is not None:
-        if (
-            not isinstance(target, dict)
-            or set(target) != {"stocks", "intl"}
-            or not all(_pct(v) for v in target.values())
-        ):
+    if target is not None and (
+        not isinstance(target, dict) or set(target) != {"stocks", "intl"} or not all(_pct(v) for v in target.values())
+    ):
+        if strict:
             raise ValueError("the target is two percentages")
+        target = None
+    if target is not None:
         target = {"stocks": target["stocks"], "intl": target["intl"]}
     return {"funds": funds, "accounts": accounts, "target": target}
 
@@ -992,23 +1029,14 @@ def read_holdings(root, account_ids):
     """What's saved, less anything that no longer checks out (an account deleted since, say)."""
     data = read_json(desktop_file(root, "holdings.json"))
     try:
-        return clean_holdings(
-            {**data, "accounts": {k: v for k, v in data.get("accounts", {}).items() if k in account_ids}},
-            account_ids,
-            before=data,
-        )
-    except (ValueError, AttributeError, TypeError, KeyError):
+        return clean_holdings(data, account_ids, before=data, strict=False)
+    except ValueError:
         return {"funds": [], "accounts": {}, "target": None}
 
 
 def save_holdings(root, body):
     account_ids = {a["id"] for a in balances.read_accounts(desktop_file(root, "accounts.json")).get("accounts", [])}
-    before = read_json(desktop_file(root, "holdings.json"))
-    if not isinstance(before.get("funds"), list) or not all(
-        isinstance(f, dict) and isinstance(f.get("id"), str) for f in before["funds"]
-    ):
-        before = {}
-    holdings = clean_holdings(body, account_ids, before=before)
+    holdings = clean_holdings(body, account_ids, before=read_holdings(root, account_ids))
     write_json(desktop_file(root, "holdings.json"), holdings)
     return holdings
 
