@@ -9,10 +9,9 @@ import {
   balanceAt,
   inStocks,
   monthOf,
-  monthRange,
   pointsFor,
   savingsRate,
-  shiftMonth,
+  lastTwelve,
   unlinked,
   worthByMonth,
   worthMonths,
@@ -23,7 +22,7 @@ import {
   type Worth,
 } from "./analytics";
 import Lede, { Fig } from "./Lede";
-import { longDay, money, moneyRound, monthName, parseMoney, percent, personLabel } from "./format";
+import { longDay, money, moneyRound, monthName, parseMoney, percent, personLabel, todayLocal } from "./format";
 import Holdings from "./Holdings";
 import Modal, { useSave } from "./Modal";
 import { Sparkline } from "./MonthChart";
@@ -85,16 +84,12 @@ export default function WorthView({ txns, income }: { txns: Txn[]; income: strin
     const all = worth ? worthByMonth(worth, months, owner) : [];
     return withProperty ? all : withoutHome(all);
   }, [worth, months, owner, withProperty]);
-  const lastTxnMonth = txns.length ? monthOf(txns[0].date) : null;
-  const yearOfTxns = lastTxnMonth ? monthRange(shiftMonth(lastTxnMonth, -11), lastTxnMonth) : [];
-  const saving = useMemo(() => savingsRate(txns, yearOfTxns, income), [txns, income, yearOfTxns.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const yearOfTxns = useMemo(() => lastTwelve(txns, todayLocal()), [txns]);
+  const saving = useMemo(() => savingsRate(txns, yearOfTxns, income), [txns, income, yearOfTxns]);
 
   // The projection is for the household, whatever "Whose" shows, and leaves the home out.
   const now = useMemo(() => (worth ? (worthByMonth(worth, months).at(-1) ?? null) : null), [worth, months]);
-  const txnMonths = useMemo(
-    () => new Set(txns.map((t) => monthOf(t.date)).filter((m) => yearOfTxns.includes(m))).size,
-    [txns, yearOfTxns.join()], // eslint-disable-line react-hooks/exhaustive-deps
-  );
+  const txnMonths = saving.months;
 
   // Of the invested money, how much is in stocks, from what the funds hold.
   const investedInStocks = useMemo(() => (worth ? inStocks(allocation(worth).total) : 1), [worth]);
@@ -166,7 +161,7 @@ export default function WorthView({ txns, income }: { txns: Txn[]; income: strin
               `assets ${moneyRound(assets)}`,
               latest && `debts ${moneyRound(latest.groups.debt)}`,
               saving.rate !== null &&
-                `kept ${percent(saving.rate)} of income over the last 12 months (${moneyRound(saving.kept)} of ${moneyRound(saving.earned)})`,
+                `kept ${percent(saving.rate)} of ${saving.leftOut.length ? "your income" : "income"} over the last 12 months (${moneyRound(saving.kept)} of ${moneyRound(saving.earned)}${saving.leftOut.length ? `, with your part of what's shared` : ""})`,
             ]}
           >
             {latest ? (

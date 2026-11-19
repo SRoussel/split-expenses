@@ -18,6 +18,7 @@ import {
   balanceAt,
   pointsFor,
   savingsRate,
+  lastTwelve,
   unlinked,
   worthByMonth,
   latestNetWorth,
@@ -389,20 +390,35 @@ test("net worth: statements fill in an account's history, typed balances win, de
   );
 });
 
-test("savings rate: the share of income not spent", () => {
+test("savings rate: the share of income not spent, with your part of what's shared", () => {
   const rows = [
     txn("2026-01-15", 500_000, "Payroll", "income"),
     txn("2026-01-20", 300_000, "Rent", "housing", "shared"),
     txn("2026-01-21", 50_000, "Cafe", "dining"),
+    txn("2026-01-22", 100_000, "Groceries", "groceries", "shared", "jordan"),
+    txn("2026-01-23", 40_000, "Shoes", "shopping", "personal", "jordan"),
     txn("2026-02-15", 500_000, "Payroll", "income"),
   ];
   assert.deepEqual(savingsRate(rows, ["2026-01"], "income"), {
     earned: 500_000,
-    spent: 350_000,
-    kept: 150_000,
-    rate: 0.3,
+    spent: 250_000, // half the rent, the cafe, half of Jordan's groceries; not Jordan's shoes
+    kept: 250_000,
+    rate: 0.5,
+    months: 1,
+    leftOut: ["jordan"],
   });
+  const both = [...rows, txn("2026-01-15", 400_000, "Payroll", "income", "personal", "jordan")];
+  assert.equal(savingsRate(both, ["2026-01"], "income").spent, 490_000, "both incomes: all of it");
+  const split = [{ ...rows[1], share: 70 }, rows[0]];
+  assert.equal(savingsRate(split, ["2026-01"], "income").spent, 210_000, "a shared one at its own split");
   assert.equal(savingsRate(rows, ["2025-12"], "income").rate, null, "no income, no rate");
+});
+
+test("the saving year ends at the last full month, past anything dated ahead", () => {
+  const rows = [txn("2026-12-01", 1, "Rent", "housing"), txn("2026-11-02", 1, "X", "dining")];
+  assert.deepEqual(lastTwelve(rows, "2026-11-18").slice(-1), ["2026-10"]);
+  assert.equal(lastTwelve(rows, "2026-11-18").length, 12);
+  assert.deepEqual(lastTwelve([txn("2026-03-05", 1, "X", "dining")], "2026-11-18").slice(-1), ["2026-03"]);
 });
 
 test("net worth without the home leaves out the house and its mortgage together, not other loans", () => {

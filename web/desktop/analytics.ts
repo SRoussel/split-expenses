@@ -858,17 +858,48 @@ export function unlinked(worth: Worth) {
   return [...groups.values()];
 }
 
-/** Income, spending and the share of income kept, over the given months (household-wide: both of you). */
+/**
+ * Income, spending and the share of income kept, over the given months, for whoever's income
+ * is in the files. Their spending is their own plus their part of what's shared (the payer's
+ * share, or half); someone whose income isn't here is left out, since what they keep can't
+ * be told. `months` is how many of the months had any of it.
+ */
 export function savingsRate(txns: Txn[], months: string[], income: string) {
   const inRange = new Set(months);
+  const rows = txns.filter((t) => inRange.has(monthOf(t.date)));
+  const earners = new Set(rows.filter((t) => t.category === income).map((t) => t.person));
+  const seen = new Set<string>();
   let earned = 0;
   let spent = 0;
-  for (const t of txns) {
-    if (!inRange.has(monthOf(t.date))) continue;
+  for (const t of rows) {
+    const payer = earners.has(t.person);
     if (t.category === income) earned += t.cents;
-    else spent += t.cents;
+    else if (t.kind === "personal") spent += payer ? t.cents : 0;
+    else {
+      const share = (t.share ?? 50) / 100;
+      const other = [...earners].some((p) => p !== t.person);
+      spent += t.cents * ((payer ? share : 0) + (other ? 1 - share : 0));
+    }
+    if (payer || (t.kind === "shared" && earners.size)) seen.add(monthOf(t.date));
   }
-  return { earned, spent, kept: earned - spent, rate: earned > 0 ? (earned - spent) / earned : null };
+  spent = Math.round(spent);
+  return {
+    earned,
+    spent,
+    kept: earned - spent,
+    rate: earned > 0 ? (earned - spent) / earned : null,
+    months: seen.size,
+    leftOut: [...new Set(rows.map((t) => t.person))].filter((p) => !earners.has(p)),
+  };
+}
+
+/** The 12 months to count saving over: up to the last full month, or the last month with data if that's earlier. */
+export function lastTwelve(txns: Txn[], today: string): string[] {
+  const done = shiftMonth(monthOf(today), -1);
+  const newest = txns.find((t) => t.date <= today);
+  if (!newest) return [];
+  const end = monthOf(newest.date) < done ? monthOf(newest.date) : done;
+  return monthRange(shiftMonth(end, -11), end);
 }
 
 export interface BudgetRow {
