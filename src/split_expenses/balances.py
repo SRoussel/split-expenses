@@ -278,8 +278,8 @@ def statement_balances(root, me, cache_path):
             else:
                 try:
                     result = read_balances(path)
-                except Exception:  # an unreadable file just has no balance
-                    result = []
+                except Exception:  # an unreadable file just has no balance, and isn't cached: try again next time
+                    continue
             fresh[key] = {"stamp": stamp, "result": result}
             parts = path.relative_to(folder).parts
             person = parts[0].lower() if len(parts) > 1 else me

@@ -981,6 +981,25 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class LatestStatementsTest(unittest.TestCase):
+    def test_each_accounts_newest_with_its_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "statements" / "jordan").mkdir(parents=True)
+            checking = (
+                'Description,,Summary Amt.\nBeginning balance as of 01/01/2026,,"1,000.00"\n\n'
+                'Date,Description,Amount,Running Bal.\n01/01/2026,Beginning balance as of 01/01/2026,,"1,000.00"\n'
+                '01/31/2026,FAKE RENT,"-500.00","500.00"\n'
+            )
+            (root / "statements" / "checking-3344.csv").write_text(checking)
+            (root / "statements" / "jordan" / "checking-7788.csv").write_text(checking.replace("2026", "2025"))
+            insights.change_worth(root, {"op": "add", "name": "Joint checking", "type": "checking", "owner": "me", "match": "3344"})
+            got = [(s["person"], s["ref"], s["date"], s["name"]) for s in insights.latest_statements(root)]
+            self.assertEqual(
+                got, [("jordan", "7788", "2025-01-31", None), ("me", "3344", "2026-01-31", "Joint checking")]
+            )
+
+
 class HoldingsTest(unittest.TestCase):
     """What the investment accounts hold: funds, their mix, and dollars per fund."""
 

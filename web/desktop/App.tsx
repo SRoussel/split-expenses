@@ -17,7 +17,18 @@ import {
   type Preset,
   type Txn,
 } from "./analytics";
-import { categoryLabel, dayLabel, money, moneyRound, monthName, percent, personLabel, rangeLabel } from "./format";
+import {
+  categoryLabel,
+  dayLabel,
+  longDay,
+  money,
+  moneyRound,
+  monthName,
+  percent,
+  personLabel,
+  rangeLabel,
+  todayLocal,
+} from "./format";
 import AddDialog from "./AddDialog";
 import BudgetsView from "./BudgetsView";
 import ChangesView from "./ChangesView";
@@ -309,6 +320,7 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
               ))}
             </ul>
           </details>
+          <StatementDates me={data.me} />
           <div className="theme" role="group" aria-label="Theme">
             {(["system", "light", "dark"] as Theme[]).map((t) => (
               <button key={t} className={theme === t ? "on" : ""} onClick={() => setTheme(t)}>
@@ -1217,5 +1229,49 @@ function MerchantEditor({
       )}
       {error && <p className="edit-error">{error}</p>}
     </div>
+  );
+}
+
+type Statement = { person: string; ref: string; kind: string; date: string; file: string; name: string | null };
+
+/** The same day a month on ("2026-10-31" -> "2026-11-30"), when the next statement should be out. */
+function monthOn(d: string): string {
+  const [y, m, day] = d.split("-").map(Number);
+  const last = new Date(y, m + 1, 0).getDate();
+  return `${m === 12 ? y + 1 : y}-${String((m % 12) + 1).padStart(2, "0")}-${String(Math.min(day, last)).padStart(2, "0")}`;
+}
+
+/** Where each account's statements stop, so you know which ones to download next. */
+function StatementDates({ me }: { me: string }) {
+  const [list, setList] = useState<Statement[] | null>(null);
+  useEffect(() => {
+    fetch("/api/statements")
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setList)
+      .catch(() => setList(null));
+  }, []);
+  if (!list?.length) return null;
+  const today = todayLocal();
+  const monthly = (s: Statement) => s.kind === "bank" || s.kind === "card";
+  const due = list.filter((s) => monthly(s) && monthOn(s.date) <= today).length;
+  return (
+    <details>
+      <summary>Statements · {due ? `${due} new to download` : "up to date"}</summary>
+      <ul>
+        {list.map((s) => (
+          <li key={`${s.person}|${s.ref}`}>
+            <code>
+              {s.name ?? `••${s.ref}`}
+              {s.person !== me ? ` (${personLabel(s.person, me)})` : ""}
+            </code>
+            <span>
+              to {longDay(s.date)}
+              {monthly(s) &&
+                (monthOn(s.date) <= today ? " · next one's out" : ` · next about ${dayLabel(monthOn(s.date))}`)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }

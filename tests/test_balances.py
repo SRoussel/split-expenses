@@ -3,6 +3,7 @@
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from split_expenses.balances import (
@@ -187,6 +188,17 @@ class CsvBalanceTest(unittest.TestCase):
             self.assertEqual(
                 statement_balances(root, "me", cache), (found, problems), "the cache gives the same answer"
             )
+
+    def test_failed_reads_are_not_cached(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "statements").mkdir()
+            (root / "statements" / "checking-3344.csv").write_text(CHECKING_CSV)
+            cache = root / "desktop-data" / "statement-balances.json"
+            with mock.patch("split_expenses.balances.read_balances", side_effect=ImportError("no pdfplumber")):
+                self.assertEqual(statement_balances(root, "me", cache), ([], []))
+            found, _ = statement_balances(root, "me", cache)
+            self.assertTrue(found, "read again once the reader works, not the empty answer from before")
 
 
 class AccountsTest(unittest.TestCase):

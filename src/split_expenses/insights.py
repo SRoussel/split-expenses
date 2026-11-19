@@ -872,6 +872,37 @@ def downloads_dir():
 # ---------------------------------------------------------------------------
 
 
+def latest_statements(root):
+    """Each account's newest statement or download: the day it runs to, and its file.
+
+    So you know where to pick up next time. Oldest first, which is what's most likely due.
+    """
+    root = Path(root)
+    found, _ = balances.statement_balances(root, ME, desktop_file(root, "statement-balances.json"))
+    names = {
+        a["match"]: a["name"]
+        for a in balances.read_accounts(desktop_file(root, "accounts.json"))["accounts"]
+        if a.get("match")
+    }
+    newest = {}
+    for f in found:
+        key = (f["person"], f["ref"])
+        if key not in newest or f["date"] > newest[key]["date"]:
+            newest[key] = f
+    out = [
+        {
+            "person": f["person"],
+            "ref": f["ref"],
+            "kind": f["kind"],
+            "date": f["date"],
+            "file": f["file"],
+            "name": names.get(f["ref"]),
+        }
+        for f in newest.values()
+    ]
+    return sorted(out, key=lambda s: (s["date"], s["ref"]))
+
+
 def worth(root):
     root = Path(root)
     people = sorted({t["person"] for t in load(root)["transactions"]} | {ME})
@@ -1217,6 +1248,9 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if self.path.split("?")[0] == "/api/worth":
             self.send_json(200, worth(self.root))
+            return
+        if self.path.split("?")[0] == "/api/statements":
+            self.send_json(200, latest_statements(self.root))
             return
         super().do_GET()
 
