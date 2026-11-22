@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   applyFilters,
   byCategory,
@@ -37,6 +37,7 @@ import Lede, { Fig } from "./Lede";
 import FlowChart from "./FlowChart";
 import MonthChart from "./MonthChart";
 import PricesView from "./PricesView";
+import ReviewView from "./ReviewView";
 import RecurringView from "./RecurringView";
 import WorthView from "./WorthView";
 import YearView from "./YearView";
@@ -49,7 +50,7 @@ const PRESETS: { id: Preset; label: string }[] = [
 ];
 
 type Theme = "system" | "light" | "dark";
-type Screen = "overview" | "changes" | "budgets" | "recurring" | "prices" | "year" | "worth";
+type Screen = "overview" | "changes" | "budgets" | "recurring" | "prices" | "year" | "worth" | "review";
 
 const SCREENS: { id: Screen; label: string }[] = [
   { id: "overview", label: "Where the money goes" },
@@ -59,6 +60,7 @@ const SCREENS: { id: Screen; label: string }[] = [
   { id: "prices", label: "What things cost" },
   { id: "year", label: "Year in review" },
   { id: "worth", label: "Net worth" },
+  { id: "review", label: "Go through statements" },
 ];
 
 function useTheme(): [Theme, (t: Theme) => void] {
@@ -217,6 +219,14 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
     onData(body as Data);
   }
 
+  /** Read the transactions again, after statements were gone through on the page. */
+  const reload = useCallback(() => {
+    fetch("/api/data")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && onData(d as Data))
+      .catch(() => {});
+  }, [onData]);
+
   async function rename(names: string[], to: string | null) {
     await post("/api/merchants", { names, to });
     set({ merchant: to ?? (names.length === 1 ? names[0] : null) });
@@ -333,7 +343,7 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
 
       <main className="main">
         <div className="sheet">
-          {screen !== "worth" && screen !== "budgets" && (
+          {screen !== "worth" && screen !== "budgets" && screen !== "review" && (
             <form className="filterbar" aria-label="Filters" onSubmit={(e) => e.preventDefault()}>
               {screen === "overview" && (
                 <label>
@@ -412,6 +422,8 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
             />
           ) : screen === "worth" ? (
             <WorthView txns={txns} income={income} />
+          ) : screen === "review" ? (
+            <ReviewView me={me} onChanged={reload} />
           ) : screen === "year" ? (
             <YearView txns={scoped} income={income} onOpen={openInOverview} />
           ) : screen === "prices" ? (

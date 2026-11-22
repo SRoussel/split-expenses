@@ -2253,3 +2253,56 @@ dialog.export.wide {
   text-transform: uppercase;
   color: var(--text-2);
 }
+
+/* --- Go through statements --- */
+
+.review-current h2 {
+  font-size: 18px;
+}
+.review-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 0 8px;
+}
+.review-sum .pill {
+  margin-left: 0;
+}
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0;
+}
+.review-actions .grow {
+  flex: 1;
+}
+.review-current .btn kbd,
+.cat-grid .btn kbd {
+  margin-right: 4px;
+  background: none;
+}
+.review-current .btn.primary kbd {
+  color: inherit;
+  border-color: color-mix(in srgb, #fff 50%, transparent);
+}
+.cat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+  margin: 8px 0 10px;
+}
+.cat-grid .btn {
+  text-align: left;
+}
+.review-lines {
+  margin-top: 12px;
+}
+.review-lines td:first-child {
+  width: 28px;
+}
+.review-note {
+  margin: 0 0 10px;
+}

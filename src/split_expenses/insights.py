@@ -32,12 +32,14 @@ from decimal import Decimal, InvalidOperation
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 try:
-    from . import balances
+    from . import balances, review
     from .categories import INCOME, SPENDING, current
 except ImportError:  # run as a plain script
     import balances
+    import review
     from categories import INCOME, SPENDING, current
 
 FILES = {"split_transactions.csv": "shared", "personal_transactions.csv": "personal"}
@@ -872,6 +874,11 @@ def downloads_dir():
 # ---------------------------------------------------------------------------
 
 
+def review_cache(root):
+    """Where the statements' parsed transactions are kept, so going through them doesn't read every PDF each time."""
+    return desktop_file(root, "statement-transactions.json")
+
+
 def latest_statements(root):
     """Each account's newest statement or download: the day it runs to, and its file.
 
@@ -1252,6 +1259,13 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path.split("?")[0] == "/api/statements":
             self.send_json(200, latest_statements(self.root))
             return
+        if self.path.split("?")[0] == "/api/review":
+            person = parse_qs(urlsplit(self.path).query).get("person", [ME])[0]
+            try:
+                self.send_json(200, review.pending(self.root, person, ME, review_cache(self.root)))
+            except ValueError as e:
+                self.send_json(400, {"error": str(e)})
+            return
         super().do_GET()
 
     def do_POST(self):
@@ -1277,6 +1291,8 @@ class Handler(SimpleHTTPRequestHandler):
             "/api/holdings": lambda b: save_holdings(self.root, b),
             "/api/budgets": lambda b: save_budgets(self.root, b.get("budgets")),
             "/api/app/budgets": lambda _b: send_budgets(self.root),
+            "/api/review": lambda b: review.answer(self.root, b.get("person", ME), ME, review_cache(self.root), b),
+            "/api/review/undo": lambda b: review.undo(self.root, b.get("person", ME), ME, review_cache(self.root)),
         }
         if self.path not in routes:
             self.send_error(404)
@@ -1294,7 +1310,16 @@ class Handler(SimpleHTTPRequestHandler):
             200,
             result
             if self.path
-            in ("/api/export", "/api/app/send", "/api/app/budgets", "/api/worth", "/api/projection", "/api/holdings")
+            in (
+                "/api/export",
+                "/api/app/send",
+                "/api/app/budgets",
+                "/api/worth",
+                "/api/projection",
+                "/api/holdings",
+                "/api/review",
+                "/api/review/undo",
+            )
             else load(self.root),
         )
 
