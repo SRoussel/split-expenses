@@ -1,3 +1,4 @@
+import base64
 import json
 import tempfile
 import unittest
@@ -117,6 +118,32 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual(done["unfinished"], 0)
         self.assertFalse(done["undo"], "nothing to undo once it's filed")
         self.assertNotIn("out|starbucks", [g["key"] for g in done["groups"]], "still remembered as done")
+
+    def test_count_to_go(self):
+        self.assertEqual(review.to_go(self.root, "me", self.cache), 4)
+        self.answer(self.group("out|starbucks"), "exclude")
+        self.assertEqual(review.to_go(self.root, "me", self.cache), 2)
+
+    def add(self, name, data, person="me"):
+        body = {"name": name, "data": base64.b64encode(data).decode()}
+        return review.add_file(self.root, person, "me", self.cache, body)
+
+    def test_dropped_files_are_added_never_overwritten_or_doubled(self):
+        more = b"Date,Description,Amount\n02/02/2026,REI 1234,-42.00\n"
+        added = self.add("C:\\Users\\me\\Downloads\\card.csv", more)
+        self.assertEqual(added["added"], "card-2.csv", "a different file with the same name")
+        self.assertIn("out|rei", [g["key"] for g in added["groups"]])
+        self.assertEqual(self.add("copy.csv", more)["same"], "card-2.csv", "already there under another name")
+        self.assertEqual(sorted(p.name for p in (self.root / "statements").iterdir()), ["card-2.csv", "card.csv"])
+        self.assertEqual(self.add("jan.pdf", b"%PDF-1.7 ...", "jordan")["added"], "jan.pdf")
+        self.assertTrue((self.root / "statements" / "jordan" / "jan.pdf").exists())
+
+    def test_dropped_files_that_arent_statements(self):
+        for name, data in (("notes.txt", b"x"), ("fake.pdf", b"not a pdf"), (".hidden.csv", b"x"), ("a.csv", b"")):
+            with self.assertRaises(ValueError, msg=name):
+                self.add(name, data)
+        with self.assertRaises(ValueError):
+            review.add_file(self.root, "me", "me", self.cache, {"name": "a.csv", "data": "not base64!"})
 
     def test_nothing_to_finish(self):
         with self.assertRaisesRegex(ValueError, "Nothing to summarize"):

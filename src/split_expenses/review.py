@@ -7,6 +7,8 @@ and parsed transactions are cached by file so only new or changed files are read
 """
 
 import argparse
+import base64
+import binascii
 import contextlib
 import io
 import json
@@ -18,6 +20,9 @@ from pathlib import Path
 PARSE_VERSION = 1
 NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
 _lock = threading.Lock()
+_reading = threading.Lock()  # one read of the statements at a time: the first one fills the cache for the rest
+STATEMENT_EXTS = (".pdf", ".csv", ".ofx", ".qfx")
+MAX_FILE = 15_000_000
 _undo = {}  # (root, person) -> what each answer changed, newest last
 
 
@@ -53,6 +58,11 @@ def places(root, person, me):
 
 def read_statements(root, folder, cache_path):
     """[(file name, transactions)] for each statement in `folder`, and the files that couldn't be read."""
+    with _reading:
+        return _read_statements(root, folder, cache_path)
+
+
+def _read_statements(root, folder, cache_path):
     ss = _ss()
     try:
         cache = json.loads(cache_path.read_text())
@@ -283,3 +293,52 @@ def finish(root, person, me, cache_path):
         "finished": os.path.relpath(summary, root) if summary else None,
         "output": text,
     }
+
+
+def to_go(root, me, cache_path):
+    """How many transactions are left to go through, everyone's statements together."""
+    n = 0
+    for person in people(root, me):
+        try:
+            n += len(_pending(root, person, me, cache_path)[-1])
+        except ValueError:  # a damaged state file: the screen says so when it's opened
+            pass
+    return n
+
+
+def add_file(root, person, me, cache_path, body):
+    """Save a statement dropped on the page into statements/ (statements/<name>/ for someone else's).
+
+    Never overwrites: a file already there with the same contents, under any name, is left
+    alone (it would be gone through twice), and a different file with the same name gets -2.
+    """
+    name, data = body.get("name"), body.get("data")
+    if not isinstance(name, str) or not isinstance(data, str):
+        raise ValueError("which file?")
+    name = name.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    stem, ext = os.path.splitext(name)
+    if ext.lower() not in STATEMENT_EXTS:
+        raise ValueError(f"{name}: only statement PDFs, and CSV, OFX or QFX downloads")
+    if not stem or name.startswith(".") or len(name) > 120 or not re.fullmatch(r"[\w .()&+,'-]+", name):
+        raise ValueError(f"{name}: rename it to letters, numbers, spaces and - first")
+    try:
+        raw = base64.b64decode(data, validate=True)
+    except (binascii.Error, ValueError):
+        raise ValueError(f"{name} didn't arrive whole; try again") from None
+    if not raw or len(raw) > MAX_FILE:
+        raise ValueError(f"{name} is empty or too big for a statement")
+    if ext.lower() == ".pdf" and not raw.startswith(b"%PDF"):
+        raise ValueError(f"{name} isn't a PDF")
+    folder, _, _ = places(root, person, me)
+    with _lock:
+        folder.mkdir(parents=True, exist_ok=True)
+        for other in folder.iterdir():
+            if other.is_file() and other.stat().st_size == len(raw) and other.read_bytes() == raw:
+                return {**pending(root, person, me, cache_path), "same": other.name}
+        dest, n = folder / name, 2
+        while dest.exists():
+            dest, n = folder / f"{stem}-{n}{ext}", n + 1
+        part = folder / f".{dest.name}.part"
+        part.write_bytes(raw)
+        os.replace(part, dest)
+    return {**pending(root, person, me, cache_path), "added": dest.name}

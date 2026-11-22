@@ -2,7 +2,7 @@
 // groups by merchant, suggestions, keys, files and memory (split-insights runs its code), so
 // either can carry on where the other stopped.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Lede, { Fig } from "./Lede";
 import { categoryLabel, money, personLabel } from "./format";
 
@@ -35,6 +35,8 @@ interface Pending {
   undone?: string;
   unfinished: number;
   finished?: string | null;
+  added?: string;
+  same?: string;
 }
 type Picking = { kind: "self" | "split" | "return"; once: boolean; category?: string };
 
@@ -75,6 +77,8 @@ export default function ReviewView({
   const [note, setNote] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [finished, setFinished] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setP(null);
@@ -177,6 +181,70 @@ export default function ReviewView({
     }
   }
 
+  /** Save dropped or chosen files into the statements folder, one at a time, and say how each went. */
+  async function addFiles(files: File[]) {
+    if (!files.length) return;
+    setBusy(true);
+    setError(null);
+    const said: string[] = [];
+    for (const f of files) {
+      try {
+        const data = await new Promise<string>((ok, fail) => {
+          const r = new FileReader();
+          r.onload = () => ok(String(r.result).split(",", 2)[1] ?? "");
+          r.onerror = () => fail(new Error("couldn't read it"));
+          r.readAsDataURL(f);
+        });
+        const res = await fetch("/api/review/upload", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ person, name: f.name, data }),
+        });
+        const d = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(d?.error ?? `the server said ${res.status}`);
+        setP(d as Pending);
+        said.push(
+          d.same
+            ? `${f.name} is already there${d.same === f.name ? "" : ` as ${d.same}`}`
+            : `added ${d.added}${d.added === f.name ? "" : ` (${f.name} was taken)`}`,
+        );
+      } catch (e) {
+        const why = (e as Error).message;
+        said.push(why.startsWith(f.name) ? why : `${f.name}: ${why}`);
+      }
+    }
+    setBusy(false);
+    setNote(said.join(" · "));
+    onChanged();
+  }
+
+  // Files dragged anywhere over the page while this screen is open.
+  useEffect(() => {
+    const hasFiles = (e: DragEvent) => Boolean(e.dataTransfer?.types.includes("Files"));
+    const over = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      setDragging(true);
+    };
+    const leave = (e: DragEvent) => {
+      if (!e.relatedTarget) setDragging(false);
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      setDragging(false);
+      addFiles([...(e.dataTransfer?.files ?? [])]);
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("drop", drop);
+    };
+  });
+
   const move = (to: number) => {
     setAt(Math.max(0, Math.min(to, shown.length - 1)));
     reset();
@@ -222,6 +290,7 @@ export default function ReviewView({
   if (error && !p) return <p className="warn">{error}</p>;
   if (!p) return <p className="muted">Reading your statements… the first time, each PDF takes a moment.</p>;
 
+  const folder = `statements/${person === me ? "" : `${person}/`}`;
   const count = p.groups.reduce((n, x) => n + x.items.length, 0);
   const whose = (x: string) => (x === me ? "Yours" : personLabel(x, me));
 
@@ -252,6 +321,31 @@ export default function ReviewView({
               {whose(x)}
             </label>
           ))}
+        </div>
+      )}
+
+      <div className={`dropzone${dragging ? " on" : ""}`}>
+        <span>
+          Drop statements here (PDFs, or CSV, OFX and QFX downloads) to add them to <code>{folder}</code>, or
+        </span>
+        <button className="btn" disabled={busy} onClick={() => picker.current?.click()}>
+          Add files
+        </button>
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          hidden
+          accept=".pdf,.csv,.ofx,.qfx"
+          onChange={(e) => {
+            addFiles([...(e.target.files ?? [])]);
+            e.target.value = "";
+          }}
+        />
+      </div>
+      {dragging && (
+        <div className="drop-cover" aria-hidden="true">
+          Drop to add to {folder}
         </div>
       )}
 

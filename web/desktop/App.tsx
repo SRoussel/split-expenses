@@ -220,12 +220,26 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
   }
 
   /** Read the transactions again, after statements were gone through on the page. */
+  // How many statement transactions are left to go through, for the sidebar; and a count of
+  // changes, so the sidebar's statement dates are read again after files are added.
+  const [toGo, setToGo] = useState<number | null>(null);
+  const [changes, setChanges] = useState(0);
+  const countToGo = useCallback(() => {
+    fetch("/api/review/count")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setToGo(d.count))
+      .catch(() => {});
+  }, []);
+  useEffect(countToGo, [countToGo]);
+
   const reload = useCallback(() => {
     fetch("/api/data")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => d && onData(d as Data))
       .catch(() => {});
-  }, [onData]);
+    countToGo();
+    setChanges((n) => n + 1);
+  }, [onData, countToGo]);
 
   async function rename(names: string[], to: string | null) {
     await post("/api/merchants", { names, to });
@@ -304,6 +318,11 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
           {SCREENS.map((v) => (
             <NavItem key={v.id} on={screen === v.id} onClick={() => setScreen(v.id)}>
               {v.label}
+              {v.id === "review" && toGo ? (
+                <span className="nav-count" aria-label={`${toGo} to go through`}>
+                  {toGo.toLocaleString()}
+                </span>
+              ) : null}
             </NavItem>
           ))}
         </nav>
@@ -330,7 +349,7 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
               ))}
             </ul>
           </details>
-          <StatementDates me={data.me} />
+          <StatementDates me={data.me} changes={changes} />
           <div className="theme" role="group" aria-label="Theme">
             {(["system", "light", "dark"] as Theme[]).map((t) => (
               <button key={t} className={theme === t ? "on" : ""} onClick={() => setTheme(t)}>
@@ -1254,14 +1273,14 @@ function monthOn(d: string): string {
 }
 
 /** Where each account's statements stop, so you know which ones to download next. */
-function StatementDates({ me }: { me: string }) {
+function StatementDates({ me, changes }: { me: string; changes: number }) {
   const [list, setList] = useState<Statement[] | null>(null);
   useEffect(() => {
     fetch("/api/statements")
       .then((r) => (r.ok ? r.json() : null))
       .then(setList)
       .catch(() => setList(null));
-  }, []);
+  }, [changes]);
   if (!list?.length) return null;
   const today = todayLocal();
   const monthly = (s: Statement) => s.kind === "bank" || s.kind === "card";

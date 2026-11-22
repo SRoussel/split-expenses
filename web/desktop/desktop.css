@@ -2306,3 +2306,40 @@ dialog.export.wide {
 .review-note {
   margin: 0 0 10px;
 }
+.dropzone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  color: var(--text-2);
+}
+.dropzone.on {
+  border-color: var(--shared);
+  background: color-mix(in srgb, var(--shared) 8%, var(--panel));
+}
+.drop-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  font: 600 20px var(--sans);
+  color: var(--text);
+  background: color-mix(in srgb, var(--plane) 80%, transparent);
+  border: 3px dashed var(--shared);
+  pointer-events: none;
+}
+.nav-count {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--shared);
+  color: #fff;
+  font: 600 11px/18px var(--mono);
+  text-align: center;
+}

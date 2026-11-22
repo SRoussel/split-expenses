@@ -1259,6 +1259,9 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path.split("?")[0] == "/api/statements":
             self.send_json(200, latest_statements(self.root))
             return
+        if self.path.split("?")[0] == "/api/review/count":
+            self.send_json(200, {"count": review.to_go(self.root, ME, review_cache(self.root))})
+            return
         if self.path.split("?")[0] == "/api/review":
             person = parse_qs(urlsplit(self.path).query).get("person", [ME])[0]
             try:
@@ -1293,6 +1296,9 @@ class Handler(SimpleHTTPRequestHandler):
             "/api/app/budgets": lambda _b: send_budgets(self.root),
             "/api/review": lambda b: review.answer(self.root, b.get("person", ME), ME, review_cache(self.root), b),
             "/api/review/undo": lambda b: review.undo(self.root, b.get("person", ME), ME, review_cache(self.root)),
+            "/api/review/upload": lambda b: review.add_file(
+                self.root, b.get("person", ME), ME, review_cache(self.root), b
+            ),
             "/api/review/finish": lambda b: review.finish(self.root, b.get("person", ME), ME, review_cache(self.root)),
         }
         if self.path not in routes:
@@ -1300,7 +1306,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length") or 0)
-            if length > 1_000_000:
+            if length > (21_000_000 if self.path == "/api/review/upload" else 1_000_000):
                 raise ValueError("too big")
             body = json.loads(self.rfile.read(length))
             result = routes[self.path](body)
@@ -1321,6 +1327,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "/api/review",
                 "/api/review/undo",
                 "/api/review/finish",
+                "/api/review/upload",
             )
             else load(self.root),
         )
