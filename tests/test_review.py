@@ -119,6 +119,30 @@ class ReviewTest(unittest.TestCase):
         self.assertFalse(done["undo"], "nothing to undo once it's filed")
         self.assertNotIn("out|starbucks", [g["key"] for g in done["groups"]], "still remembered as done")
 
+    def test_accept_all_remembered(self):
+        self.answer(
+            self.group("out|starbucks"), {"split": "dining"}, ids=[self.group("out|starbucks")["items"][0]["id"]]
+        )
+        self.answer(self.group("out|costco whse"), {"self": "groceries"})
+        self.answer(self.group("in|acme payroll"), "income")
+        more = "Date,Description,Amount\n02/02/2026,COSTCO WHSE,-80.00\n02/03/2026,ACME PAYROLL,2500.00\n"
+        (self.root / "statements" / "feb.csv").write_text(more)
+        before = self.rows("personal_transactions.csv")
+        done = review.accept_remembered(self.root, "me", "me", self.cache)
+        self.assertEqual(done["accepted"], 3, "the other Starbucks line, and February's Costco and payroll")
+        self.assertEqual(done["groups"], [])
+        self.assertEqual(len(self.rows("personal_transactions.csv")), len(before) + 2)
+        review.undo(self.root, "me", "me", self.cache)
+        self.assertEqual(self.rows("personal_transactions.csv"), before, "one undo for all of it")
+        self.assertEqual(review.to_go(self.root, "me", self.cache), 3)
+
+    def test_a_bigger_than_usual_line_is_left_to_look_at(self):
+        self.answer(self.group("out|costco whse"), {"self": "groceries"})
+        lines = "".join(f"0{m}/05/2026,COSTCO WHSE,-{a}\n" for m, a in ((2, "80.00"), (3, "90.00"), (4, "650.00")))
+        (self.root / "statements" / "more.csv").write_text("Date,Description,Amount\n" + lines)
+        with self.assertRaisesRegex(ValueError, "nothing remembered"):
+            review.accept_remembered(self.root, "me", "me", self.cache)
+
     def test_count_to_go(self):
         self.assertEqual(review.to_go(self.root, "me", self.cache), 4)
         self.answer(self.group("out|starbucks"), "exclude")

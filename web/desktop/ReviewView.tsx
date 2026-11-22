@@ -37,6 +37,7 @@ interface Pending {
   finished?: string | null;
   added?: string;
   same?: string;
+  accepted?: number;
 }
 type Picking = { kind: "self" | "split" | "return"; once: boolean; category?: string };
 
@@ -245,6 +246,25 @@ export default function ReviewView({
     };
   });
 
+  // Remembered answers, applied all at once like the terminal does without asking; a merchant
+  // with a line bigger than usual stays for a look.
+  const remembered = (p?.groups ?? []).filter((x) => x.hint?.remembered && !x.items.some((it) => it.big));
+  const rememberedCount = remembered.reduce((n, x) => n + x.items.length, 0);
+  async function acceptRemembered() {
+    if (busy || !rememberedCount) return;
+    const d = await call("/api/review/remembered", {});
+    if (d) {
+      setFinished(null);
+      setAt(0);
+      reset();
+      setNote(
+        `Accepted ${d.accepted} remembered answer${d.accepted === 1 ? "" : "s"}` +
+          (d.skipped ? ` (${d.skipped} already recorded, skipped)` : "") +
+          ". Undo takes them all back.",
+      );
+    }
+  }
+
   const move = (to: number) => {
     setAt(Math.max(0, Math.min(to, shown.length - 1)));
     reset();
@@ -279,6 +299,7 @@ export default function ReviewView({
       else if (k === "k" || k === "ArrowDown" || k === "j") move(i + 1);
       else if (k === "ArrowUp") move(i - 1);
       else if (k === "u") undo();
+      else if (k === "a") acceptRemembered();
       else if (k === "e" && g.items.length > 1 && !g.once) setEach(new Set(each).add(g.key));
       else handled = false;
       if (handled) e.preventDefault();
@@ -356,6 +377,17 @@ export default function ReviewView({
           {x.file}: {x.reason}
         </p>
       ))}
+
+      {rememberedCount > 0 && (
+        <div className="review-actions">
+          <Key k="a" label={`Accept all remembered (${rememberedCount})`} primary onClick={acceptRemembered} />
+          <span className="muted">
+            Each merchant as you answered it before.
+            {remembered.length < (p?.groups ?? []).filter((x) => x.hint?.remembered).length &&
+              " Merchants with a line bigger than usual are left for a look."}
+          </span>
+        </div>
+      )}
 
       {g ? (
         <section className="panel review-current" aria-live="polite">

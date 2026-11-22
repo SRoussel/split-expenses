@@ -1296,6 +1296,9 @@ class Handler(SimpleHTTPRequestHandler):
             "/api/app/budgets": lambda _b: send_budgets(self.root),
             "/api/review": lambda b: review.answer(self.root, b.get("person", ME), ME, review_cache(self.root), b),
             "/api/review/undo": lambda b: review.undo(self.root, b.get("person", ME), ME, review_cache(self.root)),
+            "/api/review/remembered": lambda b: review.accept_remembered(
+                self.root, b.get("person", ME), ME, review_cache(self.root)
+            ),
             "/api/review/upload": lambda b: review.add_file(
                 self.root, b.get("person", ME), ME, review_cache(self.root), b
             ),
@@ -1328,6 +1331,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "/api/review/undo",
                 "/api/review/finish",
                 "/api/review/upload",
+                "/api/review/remembered",
             )
             else load(self.root),
         )

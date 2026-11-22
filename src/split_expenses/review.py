@@ -196,6 +196,46 @@ def _check(ss, choice, direction):
     raise ValueError("that answer doesn't fit this money")
 
 
+def _write(ss, paths, picked, choice, keys, recorded):
+    """Write each of `picked` where `choice` says, adding its id to `keys`. Returns how many were skipped
+    as already in the files under another id (a renamed PDF, a parser fix): those aren't added twice."""
+    ids_done, looks = recorded
+    skipped = 0
+    for k, _, t in picked:
+        if choice != "exclude" and k not in ids_done and (t["date"], t["amount"], t["vendor"]) in looks:
+            skipped += 1
+        else:
+            ss.apply_choice(choice, t, k, paths, {n: 0 for n in ("split", "personal", "income", "returns", "excluded")})
+        keys.append(k)
+    return skipped
+
+
+def accept_remembered(root, person, me, cache_path):
+    """Apply every remembered answer at once, as the terminal does without asking. A merchant
+    with a line that's bigger than usual is left to look at. One undo takes it all back."""
+    with _lock:
+        ss, paths, state_path, state, _, _, left = _pending(root, person, me, cache_path)
+        by_id = {k: (k, src, t) for k, src, t in left}
+        todo = [
+            g
+            for g in pending(root, person, me, cache_path)["groups"]
+            if g["hint"] and g["hint"]["remembered"] and not any(it["big"] for it in g["items"])
+        ]
+        if not todo:
+            raise ValueError("nothing remembered to accept")
+        n = sum(len(g["items"]) for g in todo)
+        action = {"files": ss.snapshot(paths), "rules": {}, "keys": [], "vendor": f"{n} remembered answers"}
+        recorded = ss.recorded_index(paths)
+        skipped = sum(
+            _write(ss, paths, [by_id[it["id"]] for it in g["items"]], g["hint"]["choice"], action["keys"], recorded)
+            for g in todo
+        )
+        state["done"] = sorted(set(state["done"]) | set(action["keys"]))
+        ss.save_state(state_path, state)
+        _undo.setdefault((str(root), person), []).append(action)
+    return {**pending(root, person, me, cache_path), "skipped": skipped, "accepted": n}
+
+
 def answer(root, person, me, cache_path, body):
     """Answer some of one merchant's transactions: written where split-statements writes them,
     marked done, and remembered for the merchant unless it's this time only."""
@@ -217,18 +257,8 @@ def answer(root, person, me, cache_path, body):
         asked = direction in ("unknown", "exclude")  # which way the money went is part of the answer
         went = _check(ss, choice, "unknown" if asked else direction)
 
-        ids_done, looks = ss.recorded_index(paths)
         action = {"files": ss.snapshot(paths), "rules": {}, "keys": [], "vendor": g["items"][0][2]["vendor"]}
-        skipped = 0
-        for k, _, t in picked:
-            # Already in the files under another id (a renamed PDF, a parser fix): don't add it twice.
-            if choice != "exclude" and k not in ids_done and (t["date"], t["amount"], t["vendor"]) in looks:
-                skipped += 1
-            else:
-                ss.apply_choice(
-                    choice, t, k, paths, {n: 0 for n in ("split", "personal", "income", "returns", "excluded")}
-                )
-            action["keys"].append(k)
+        skipped = _write(ss, paths, picked, choice, action["keys"], ss.recorded_index(paths))
         state["done"] = sorted(set(state["done"]) | set(action["keys"]))
 
         def remember(key, value):

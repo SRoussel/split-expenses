@@ -2279,12 +2279,12 @@ dialog.export.wide {
 .review-actions .grow {
   flex: 1;
 }
-.review-current .btn kbd,
+.review-actions .btn kbd,
 .cat-grid .btn kbd {
   margin-right: 4px;
   background: none;
 }
-.review-current .btn.primary kbd {
+.review-actions .btn.primary kbd {
   color: inherit;
   border-color: color-mix(in srgb, #fff 50%, transparent);
 }
