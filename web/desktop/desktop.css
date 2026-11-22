@@ -2343,3 +2343,64 @@ dialog.export.wide {
   font: 600 11px/18px var(--mono);
   text-align: center;
 }
+
+/* --- Categories by month --- */
+
+.cat-months th,
+.cat-months td {
+  white-space: nowrap;
+  padding: 4px 8px;
+}
+.cat-months thead th {
+  vertical-align: bottom;
+}
+.cat-months thead .cell-sub {
+  display: block;
+  min-height: 1.2em;
+}
+.cat-months tbody th,
+.cat-months tfoot th,
+.cat-months thead th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+  text-align: left;
+  font-weight: 400;
+}
+.cat-months tr td.cell {
+  cursor: pointer;
+  background: color-mix(in srgb, var(--shared) calc(var(--heat, 0%) * 0.32), var(--panel));
+}
+.cat-months tr td.cell:hover {
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
+.cat-months td.zero {
+  color: var(--muted);
+}
+.cat-months tr.on th,
+.cat-months th.on,
+.cat-months td.col-on {
+  font-weight: 600;
+}
+.cat-months tr td.picked {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.cat-months tfoot td,
+.cat-months tfoot th {
+  border-top: 1px solid var(--axis);
+}
+.cat-months .strong {
+  font-weight: 600;
+}
+.cat-months tbody th,
+.cat-months tfoot th {
+  font: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text);
+  border-bottom: 1px dashed var(--line);
+}
+.cat-months tbody tr.on th {
+  font-weight: 600;
+}

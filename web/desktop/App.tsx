@@ -32,6 +32,7 @@ import {
 import AddDialog from "./AddDialog";
 import BudgetsView from "./BudgetsView";
 import ChangesView from "./ChangesView";
+import CategoryMonths from "./CategoryMonths";
 import ExportDialog from "./ExportDialog";
 import Lede, { Fig } from "./Lede";
 import FlowChart from "./FlowChart";
@@ -194,6 +195,11 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
   const monthRows = useMemo(() => byMonth(applyFilters(txns, f, "month"), months, income), [txns, f, months, income]);
   const categories = useMemo(
     () => byCategory(applyFilters(txns, f, "category"), months, income),
+    [txns, f, months, income],
+  );
+  // The grid shows every category and month, with the picked ones marked.
+  const grid = useMemo(
+    () => byCategory(applyFilters(txns, { ...f, month: null, category: null }), months, income),
     [txns, f, months, income],
   );
   // Every merchant name on the page, and the cleaned-up names each one covers.
@@ -547,6 +553,22 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
                     onSelect={(category) => set({ category })}
                   />
                 </div>
+              </section>
+
+              <section className="panel">
+                <div className="panel-head">
+                  <h2>Categories by month</h2>
+                  <span className="muted">
+                    dollars; darker is a bigger month for that category. Click one to see its transactions
+                  </span>
+                </div>
+                <CategoryMonths
+                  rows={grid}
+                  months={months}
+                  category={f.category}
+                  month={f.month}
+                  onPick={(category, month) => set({ category, month })}
+                />
               </section>
 
               <div className="split">
