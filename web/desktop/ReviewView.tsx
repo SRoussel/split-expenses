@@ -33,6 +33,8 @@ interface Pending {
   undo: boolean;
   skipped?: number;
   undone?: string;
+  unfinished: number;
+  finished?: string | null;
 }
 type Picking = { kind: "self" | "split" | "return"; once: boolean; category?: string };
 
@@ -52,7 +54,15 @@ function when(items: Item[]) {
   return dates[0] === dates.at(-1) ? dates[0] : `${dates[0]} – ${dates.at(-1)}`;
 }
 
-export default function ReviewView({ me, onChanged }: { me: string; onChanged: () => void }) {
+export default function ReviewView({
+  me,
+  onChanged,
+  onExport,
+}: {
+  me: string;
+  onChanged: () => void;
+  onExport: () => void;
+}) {
   const [person, setPerson] = useState(me);
   const [p, setP] = useState<Pending | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -63,6 +73,8 @@ export default function ReviewView({ me, onChanged }: { me: string; onChanged: (
   const [picking, setPicking] = useState<Picking | null>(null);
   const [once, setOnce] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [finished, setFinished] = useState<string | null>(null);
 
   useEffect(() => {
     setP(null);
@@ -134,6 +146,7 @@ export default function ReviewView({ me, onChanged }: { me: string; onChanged: (
         once: thisOnce || once || ticked.size > 0 || Boolean(g.once),
       });
       if (d) {
+        setFinished(null);
         setNote(
           `${g.vendor} → ${describe(choice)}${lines.length > 1 ? ` ×${lines.length}` : ""}` +
             (d.skipped ? ` (${d.skipped} already recorded, skipped)` : ""),
@@ -154,6 +167,15 @@ export default function ReviewView({ me, onChanged }: { me: string; onChanged: (
       reset();
     }
   }, [busy, p, call]);
+
+  async function finish() {
+    const d = await call("/api/review/finish", {});
+    setConfirming(false);
+    if (d) {
+      setFinished(d.finished ?? "archive/");
+      setNote(null);
+    }
+  }
 
   const move = (to: number) => {
     setAt(Math.max(0, Math.min(to, shown.length - 1)));
@@ -392,15 +414,51 @@ export default function ReviewView({ me, onChanged }: { me: string; onChanged: (
       ) : (
         <section className="panel">
           <p>
-            All done{p.files ? "" : ": put statements (PDFs, or CSV and OFX downloads) in statements/ and come back"}.
-            {p.files > 0 && (
-              <>
-                {" "}
-                When you've finished a month, run <code>uv run split-ledger finish</code> to file the batch and make the
-                summary.
-              </>
-            )}
+            All done{p.files ? "." : ": put statements (PDFs, or CSV and OFX downloads) in statements/ and come back."}
           </p>
+        </section>
+      )}
+
+      {(p.unfinished > 0 || finished) && (
+        <section className="panel">
+          <div className="panel-head">
+            <h2>This batch</h2>
+          </div>
+          {finished ? (
+            <div className="review-actions">
+              <span>
+                Filed away. The summary for the phone app is <code>{finished}</code>.
+              </span>
+              <button className="btn primary" onClick={onExport}>
+                Send or export for the app
+              </button>
+            </div>
+          ) : (
+            <>
+              <p>
+                {p.unfinished.toLocaleString()} answered since you last finished. Finishing makes the summary for the
+                phone app and moves this batch into <code>archive/</code>, so the next one starts clean (it&apos;s{" "}
+                <code>split-ledger finish</code>).
+                {count > 0 && ` The ${count} still to go through will be in the next batch.`}
+              </p>
+              <div className="review-actions">
+                {confirming ? (
+                  <>
+                    <button className="btn primary" disabled={busy} onClick={finish}>
+                      Finish now
+                    </button>
+                    <button className="btn" onClick={() => setConfirming(false)}>
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <button className="btn" onClick={() => setConfirming(true)}>
+                    Finish this batch
+                  </button>
+                )}
+              </div>
+            </>
+          )}
         </section>
       )}
 

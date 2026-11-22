@@ -350,6 +350,12 @@ def months_in_cents(by_month):
     return {m: {c: cents(v) for c, v in sorted(cats.items())} for m, cats in sorted(by_month.items())}
 
 
+def batch_dir(args):
+    """Where a batch's files are: here (or in args.root, for split-insights), or data/<person>/ in it."""
+    root = Path(getattr(args, "root", "."))
+    return root / person_dir(args.person) if args.person else root
+
+
 def cmd_summarize(args, _path):
     """Write split_summary.json: the only thing the web app's import accepts.
 
@@ -357,7 +363,7 @@ def cmd_summarize(args, _path):
     --no-personal) your own spending and income. No individual purchases,
     merchants or dates of purchases: those stay on this computer.
     """
-    base = person_dir(args.person) if args.person else Path(".")
+    base = batch_dir(args)
     split_src = Path(args.csv) if args.csv else base / "split_transactions.csv"
     personal_src = Path(args.personal) if args.personal else base / "personal_transactions.csv"
     out = Path(args.output) if args.output else base / "split_summary.json"
@@ -432,11 +438,11 @@ def cmd_archive(args, _path):
     The review history stays, so statements you've already gone through won't be
     asked about again, and nothing gets summarized twice.
     """
-    base = person_dir(args.person) if args.person else Path(".")
+    base = batch_dir(args)
     present = [base / name for name in OUTPUT_FILES if (base / name).exists()]
     if not present:
         sys.exit(f"Nothing to archive: no {', '.join(OUTPUT_FILES)} in {base}.")
-    root = Path("archive") / (args.person.lower() if args.person else "")
+    root = Path(getattr(args, "root", ".")) / "archive" / (args.person.lower() if args.person else "")
     stamp = date.today().isoformat()
     dest, n = root / stamp, 2
     while dest.exists():
@@ -454,7 +460,7 @@ def cmd_finish(args, _path):
 
     If summarizing fails, nothing is moved.
     """
-    base = person_dir(args.person) if args.person else Path(".")
+    base = batch_dir(args)
     if (base / "split_summary.json").exists():
         sys.exit(
             f"{base / 'split_summary.json'} is left over from an earlier summarize. "

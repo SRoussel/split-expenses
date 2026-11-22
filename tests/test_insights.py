@@ -993,7 +993,9 @@ class LatestStatementsTest(unittest.TestCase):
             )
             (root / "statements" / "checking-3344.csv").write_text(checking)
             (root / "statements" / "jordan" / "checking-7788.csv").write_text(checking.replace("2026", "2025"))
-            insights.change_worth(root, {"op": "add", "name": "Joint checking", "type": "checking", "owner": "me", "match": "3344"})
+            insights.change_worth(
+                root, {"op": "add", "name": "Joint checking", "type": "checking", "owner": "me", "match": "3344"}
+            )
             got = [(s["person"], s["ref"], s["date"], s["name"]) for s in insights.latest_statements(root)]
             self.assertEqual(
                 got, [("jordan", "7788", "2025-01-31", None), ("me", "3344", "2026-01-31", "Joint checking")]

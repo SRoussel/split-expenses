@@ -105,6 +105,23 @@ class ReviewTest(unittest.TestCase):
         self.assertTrue((self.root / "data" / "jordan" / "personal_transactions.csv").exists())
         self.assertEqual(self.rows("personal_transactions.csv"), [], "not in your files")
 
+    def test_finish_summarizes_and_files_away(self):
+        self.answer(self.group("in|acme payroll"), "income")
+        self.answer(self.group("out|starbucks"), {"split": "dining"})
+        self.assertEqual(self.pending()["unfinished"], 3)
+        done = review.finish(self.root, "me", "me", self.cache)
+        summary = self.root / done["finished"]
+        self.assertTrue(done["finished"].startswith("archive/"))
+        self.assertEqual(json.loads(summary.read_text())["shared"]["total_cents"], 1135)
+        self.assertFalse((self.root / "split_transactions.csv").exists(), "moved to the archive")
+        self.assertEqual(done["unfinished"], 0)
+        self.assertFalse(done["undo"], "nothing to undo once it's filed")
+        self.assertNotIn("out|starbucks", [g["key"] for g in done["groups"]], "still remembered as done")
+
+    def test_nothing_to_finish(self):
+        with self.assertRaisesRegex(ValueError, "Nothing to summarize"):
+            review.finish(self.root, "me", "me", self.cache)
+
 
 if __name__ == "__main__":
     unittest.main()

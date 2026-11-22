@@ -423,7 +423,7 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
           ) : screen === "worth" ? (
             <WorthView txns={txns} income={income} />
           ) : screen === "review" ? (
-            <ReviewView me={me} onChanged={reload} />
+            <ReviewView me={me} onChanged={reload} onExport={() => setExporting(true)} />
           ) : screen === "year" ? (
             <YearView txns={scoped} income={income} onOpen={openInOverview} />
           ) : screen === "prices" ? (

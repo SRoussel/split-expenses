@@ -6,7 +6,11 @@ left off. Statements are read from statements/ (statements/<name>/ for someone e
 and parsed transactions are cached by file so only new or changed files are read.
 """
 
+import argparse
+import contextlib
+import io
 import json
+import os
 import re
 import threading
 from pathlib import Path
@@ -112,7 +116,7 @@ def _resolved(g, rules):
 
 def pending(root, person, me, cache_path):
     """What's left to go through, grouped by merchant like the terminal, each with a suggestion."""
-    ss, _, _, state, files, problems, left = _pending(root, person, me, cache_path)
+    ss, paths, _, state, files, problems, left = _pending(root, person, me, cache_path)
     rules = state["vendor_rules"]
     groups = []
     for g in ss.group_pending(left):
@@ -161,6 +165,8 @@ def pending(root, person, me, cache_path):
         "groups": groups,
         "categories": ss.CATEGORIES,
         "undo": bool(_undo.get((str(root), person))),
+        # Answered since the last finish: what finishing would summarize and file away.
+        "unfinished": sum(len(ss.read_rows(f)) for f in paths.values()),
     }
 
 
@@ -249,3 +255,31 @@ def undo(root, person, me, cache_path):
         state["done"] = sorted(set(state["done"]) - set(action["keys"]))
         ss.save_state(state_path, state)
     return {**pending(root, person, me, cache_path), "undone": action["vendor"]}
+
+
+def finish(root, person, me, cache_path):
+    """What `split-ledger finish` does: summarize this batch for the phone app, then move it
+    into archive/<date>/. Returns where the summary went, and what it printed."""
+    try:
+        from . import split_ledger
+    except ImportError:  # run as a plain script
+        import split_ledger
+    places(root, person, me)  # checks the name
+    args = argparse.Namespace(person=None if person == me else person, no_personal=False, name=None, root=str(root))
+    out = io.StringIO()
+    with _lock:
+        try:
+            with contextlib.redirect_stdout(out):
+                split_ledger.cmd_finish(args, None)
+        except SystemExit as e:  # its errors stop the terminal tool; here they're a message
+            raise ValueError(str(e)) from None
+        _undo.pop((str(root), person), None)  # the answers have moved: undo can't take them back now
+    text = out.getvalue()
+    summary = next(
+        (ln.split(": ", 1)[1] for ln in text.splitlines() if ln.startswith("Import this file in the app: ")), None
+    )
+    return {
+        **pending(root, person, me, cache_path),
+        "finished": os.path.relpath(summary, root) if summary else None,
+        "output": text,
+    }
