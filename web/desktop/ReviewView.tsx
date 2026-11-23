@@ -3,42 +3,11 @@
 // either can carry on where the other stopped.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import * as api from "./api";
+import type { Choice, Group, Item, Pending } from "./api";
 import Lede, { Fig } from "./Lede";
 import { categoryLabel, money, personLabel } from "./format";
 
-type Choice = "exclude" | "income" | { self: string } | { split: string } | { return: string; shared: boolean };
-interface Item {
-  id: string;
-  date: string;
-  amount: string;
-  vendor: string;
-  file: string;
-  big: boolean;
-}
-interface Group {
-  key: string;
-  direction: "out" | "in" | "unknown";
-  vendor: string;
-  hint: { choice: Choice; reason: string; remembered: boolean } | null;
-  items: Item[];
-  once?: boolean; // one line of a merchant answered on its own: never remembered
-}
-interface Pending {
-  person: string;
-  people: string[];
-  files: number;
-  problems: { file: string; reason: string }[];
-  groups: Group[];
-  categories: string[];
-  undo: boolean;
-  skipped?: number;
-  undone?: string;
-  unfinished: number;
-  finished?: string | null;
-  added?: string;
-  same?: string;
-  accepted?: number;
-}
 type Picking = { kind: "self" | "split" | "return"; once: boolean; category?: string };
 
 const KEYS = "123456789abc";
@@ -84,13 +53,9 @@ export default function ReviewView({
   useEffect(() => {
     setP(null);
     setError(null);
-    fetch(`/api/review?person=${encodeURIComponent(person)}`)
-      .then(async (r) =>
-        r.ok
-          ? r.json()
-          : Promise.reject(new Error((await r.json().catch(() => null))?.error ?? `the server said ${r.status}`)),
-      )
-      .then((d: Pending) => {
+    api
+      .getReview(person)
+      .then((d) => {
         setP(d);
         setAt(0);
       })
@@ -117,20 +82,14 @@ export default function ReviewView({
   };
 
   const call = useCallback(
-    async (path: string, body: object) => {
+    async (path: Parameters<typeof api.review>[0], body: object) => {
       setBusy(true);
       setError(null);
       try {
-        const r = await fetch(path, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ person, ...body }),
-        });
-        const d = await r.json().catch(() => null);
-        if (!r.ok) throw new Error(d?.error ?? `the server said ${r.status}`);
-        setP(d as Pending);
+        const d = await api.review(path, person, body);
+        setP(d);
         onChanged();
-        return d as Pending;
+        return d;
       } catch (e) {
         setError(`Couldn't save: ${(e as Error).message}`);
         return null;
@@ -196,14 +155,8 @@ export default function ReviewView({
           r.onerror = () => fail(new Error("couldn't read it"));
           r.readAsDataURL(f);
         });
-        const res = await fetch("/api/review/upload", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ person, name: f.name, data }),
-        });
-        const d = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(d?.error ?? `the server said ${res.status}`);
-        setP(d as Pending);
+        const d = await api.uploadStatement(person, f.name, data);
+        setP(d);
         said.push(
           d.same
             ? `${f.name} is already there${d.same === f.name ? "" : ` as ${d.same}`}`

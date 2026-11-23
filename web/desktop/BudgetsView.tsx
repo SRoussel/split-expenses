@@ -1,17 +1,10 @@
 // Budgets: a monthly amount per category for the household (shared and personal, both of you),
 // and each month's spending against it. Saved by split-insights in desktop-data/budgets.json.
 
+import { sendBudgets } from "./api";
 import { useEffect, useMemo, useState } from "react";
-import {
-  budgetRows,
-  monthOf,
-  monthRange,
-  shiftMonth,
-  suggestBudget,
-  type BudgetRow,
-  type Filters,
-  type Txn,
-} from "./analytics";
+import { budgetRows, monthOf, monthRange, shiftMonth, suggestBudget, type BudgetRow, type Filters } from "./analytics";
+import { type Txn } from "./types";
 import Lede, { Fig } from "./Lede";
 import { categoryLabel, dayLabel, money, moneyRound, monthName } from "./format";
 
@@ -48,13 +41,7 @@ export default function BudgetsView({
     setError(null);
     setSent(null);
     try {
-      const r = await fetch("/api/app/budgets", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
-      const body = await r.json().catch(() => null);
-      if (!r.ok) throw new Error(body?.error ?? `Couldn't send (the server said ${r.status}).`);
+      await sendBudgets();
       setSent("Sent. The phone app shows these budgets now.");
     } catch (e) {
       setError(e instanceof Error ? `Couldn't send the budgets: ${e.message}` : "Couldn't send the budgets.");

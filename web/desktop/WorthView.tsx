@@ -16,11 +16,9 @@ import {
   worthByMonth,
   worthMonths,
   withoutHome,
-  type Account,
-  type Holdings as HoldingsDoc,
-  type Txn,
-  type Worth,
 } from "./analytics";
+import { type Account, type Txn, type Worth } from "./types";
+import { changeWorth, getWorth, saveHoldings, saveProjection } from "./api";
 import Lede, { Fig } from "./Lede";
 import { longDay, money, moneyRound, monthName, parseMoney, percent, personLabel, todayLocal } from "./format";
 import Holdings from "./Holdings";
@@ -59,24 +57,12 @@ export default function WorthView({ txns, income }: { txns: Txn[]; income: strin
   const [withProperty, setWithProperty] = useState(true);
 
   useEffect(() => {
-    fetch("/api/worth")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`the server said ${r.status}`))))
+    getWorth()
       .then(setWorth)
       .catch((e: Error) => setError(`Couldn't load balances: ${e.message}`));
   }, []);
 
-  /** POST to the page's server; the reply, or an error saying why not. */
-  async function post(path: string, body: unknown) {
-    const r = await fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = await r.json().catch(() => null);
-    if (!r.ok) throw new Error(data?.error ?? `Couldn't save (the server said ${r.status}).`);
-    return data;
-  }
-  const change = async (body: Record<string, unknown>) => setWorth((await post("/api/worth", body)) as Worth);
+  const change = async (body: Record<string, unknown>) => setWorth(await changeWorth(body));
 
   const months = useMemo(() => (worth ? worthMonths(worth) : []), [worth]);
   // Many people look at net worth without the home: property and mortgages can be left out together.
@@ -214,9 +200,7 @@ export default function WorthView({ txns, income }: { txns: Txn[]; income: strin
             worth={worth}
             owner={owner}
             who={who}
-            onSave={async (holdings) =>
-              setWorth({ ...worth, holdings: (await post("/api/holdings", holdings)) as HoldingsDoc })
-            }
+            onSave={async (holdings) => setWorth({ ...worth, holdings: await saveHoldings(holdings) })}
           />
 
           {now && (
@@ -228,12 +212,7 @@ export default function WorthView({ txns, income }: { txns: Txn[]; income: strin
               pretaxShare={liquid > 0 ? now.groups.retirement / liquid : 0}
               saved={worth.projection ?? {}}
               onSave={async (typed) => {
-                const r = await fetch("/api/projection", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify(typed),
-                });
-                if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? `the server said ${r.status}`);
+                await saveProjection(typed);
               }}
               saveMonthly={saving.earned > 0 && txnMonths ? saving.kept / txnMonths : null}
               spendMonthly={txnMonths ? saving.spent / txnMonths : 0}

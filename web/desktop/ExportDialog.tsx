@@ -6,16 +6,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MAX_UPLOAD_MONTHS as MAX_MONTHS } from "../shared/limits";
-import {
-  latestNetWorth,
-  monthOf,
-  monthRange,
-  shiftMonth,
-  type Data,
-  type NetWorthNote,
-  type Txn,
-  type Worth,
-} from "./analytics";
+import { latestNetWorth, monthOf, monthRange, shiftMonth, type NetWorthNote } from "./analytics";
+import { type Data, type Txn } from "./types";
+import { exportSummary, getAppStatus, getWorth, sendToApp, type AppStatus, type AppUpload } from "./api";
 import { longDay, money, monthName, moneyRound, personLabel } from "./format";
 import Modal from "./Modal";
 
@@ -25,26 +18,6 @@ const IN_APP = new URLSearchParams(location.search).has("app");
 
 const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 const shortDate = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(2, 4)}`;
-
-/** An upload in the app, as split-insights reports it ("me" is the key's owner). */
-interface AppUpload {
-  id: string;
-  name: string;
-  start: string;
-  end: string;
-  person: "me" | "partner";
-  has_shared: boolean;
-}
-type AppStatus =
-  | { connected: false }
-  | {
-      connected: true;
-      url: string;
-      uploads?: AppUpload[];
-      /** The day the app's starting balance starts: shared expenses before it are already in it. */
-      balance_starts?: string | null;
-      error?: string;
-    };
 
 /** One person's part of the export, as their section reports it; null when it's left out. */
 interface Plan {
@@ -111,17 +84,15 @@ export default function ExportDialog({
   // Net worth goes along too, as one number for the phone's Home (not the accounts).
   const [netWorth, setNetWorth] = useState<NetWorthNote | null>(null);
   useEffect(() => {
-    fetch("/api/worth")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((w: Worth | null) => setNetWorth(w ? latestNetWorth(w) : null))
+    getWorth()
+      .then((w) => setNetWorth(latestNetWorth(w)))
       .catch(() => setNetWorth(null));
   }, []);
 
   // Ask split-insights whether a desktop key is set up, and what the app already has.
   useEffect(() => {
-    fetch("/api/app")
-      .then((r) => r.json())
-      .then((status: AppStatus) => setApp(status))
+    getAppStatus()
+      .then(setApp)
       .catch(() => setApp({ connected: false }));
   }, []);
   const live = app?.connected && !app.error && app.uploads ? app.uploads : null;
@@ -133,24 +104,18 @@ export default function ExportDialog({
   const chosen = people.map((p) => plans[p]).filter((p): p is Plan => !!p);
   const blocked = busy || chosen.length === 0 || chosen.some((p) => !p.ok);
 
-  async function post(path: string, plan: Plan, extra: Record<string, unknown>) {
-    const r = await fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        person: plan.person,
-        start: plan.start,
-        end: plan.end,
-        personal: plan.personal,
-        name: plan.name,
-        shared_from: plan.sharedFrom,
-        net_worth: netWorth,
-        ...extra,
-      }),
-    });
-    const body = await r.json().catch(() => null);
-    if (!r.ok) throw new Error(body?.error ?? `the server said ${r.status}`);
-    return body;
+  /** What split-insights needs to make one person's summary. */
+  function request(plan: Plan, extra: Record<string, unknown>) {
+    return {
+      person: plan.person,
+      start: plan.start,
+      end: plan.end,
+      personal: plan.personal,
+      name: plan.name,
+      shared_from: plan.sharedFrom,
+      net_worth: netWorth,
+      ...extra,
+    };
   }
 
   /** One after the other, so if one fails, the ones before it are done and the rest aren't. */
@@ -163,12 +128,12 @@ export default function ExportDialog({
         const who = personLabel(plan.person, me);
         try {
           if (how === "sent") {
-            const body = await post("/api/app/send", plan, { replace: plan.replace });
+            const body = await sendToApp(request(plan, { replace: plan.replace }));
             items.push({ person: plan.person, name: body.summary.name, replaced: plan.replace.length });
-            onData(body.data as Data);
-            setApp(body.app as AppStatus);
+            onData(body.data);
+            setApp(body.app);
           } else {
-            const body = await post("/api/export", plan, { save: IN_APP });
+            const body = await exportSummary(request(plan, { save: IN_APP }));
             if (!body.saved) {
               // In a browser: hand it over as a download.
               const blob = new Blob([JSON.stringify(body.summary, null, 2) + "\n"], { type: "application/json" });
@@ -186,7 +151,7 @@ export default function ExportDialog({
               file: { filename: body.filename, path: body.saved },
               overlaps: plan.overlaps,
             });
-            onData(body.data as Data);
+            onData(body.data);
           }
         } catch (e) {
           const why = e instanceof Error ? e.message : "it failed";

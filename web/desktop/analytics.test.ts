@@ -28,12 +28,11 @@ import {
   towardTarget,
   worthMonths,
   withoutHome,
-  type Worth,
   findRecurring,
   totals,
   type Filters,
-  type Txn,
 } from "./analytics.ts";
+import type { Txn, Worth } from "./types.ts";
 
 let n = 0;
 const txn = (

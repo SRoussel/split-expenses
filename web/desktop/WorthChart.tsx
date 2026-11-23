@@ -2,7 +2,8 @@
 // debts below it, and net worth as a line with a dot per month. Hover for the numbers.
 
 import { useEffect, useRef, useState } from "react";
-import { ASSET_GROUPS, type Group, type WorthRow } from "./analytics";
+import { ASSET_GROUPS, type WorthRow } from "./analytics";
+import { type Group } from "./types";
 import { money, moneyCompact, monthLabel, monthName } from "./format";
 
 export const GROUP_LABEL: Record<Group, string> = {

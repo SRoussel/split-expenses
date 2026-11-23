@@ -5,21 +5,23 @@
 import { Fragment, useMemo, useState } from "react";
 import {
   allocation,
-  ASSET_CLASSES,
   BUCKETS,
   fundsFor,
   mixTotal,
   sumMixes,
   towardTarget,
-  type Account,
-  type AssetClass,
   type Bucket,
   type Held,
+  type Mix,
+} from "./analytics";
+import {
+  ASSET_CLASSES,
+  type Account,
+  type AssetClass,
   type Holdings as HoldingsDoc,
   type HoldingsInput,
-  type Mix,
   type Worth,
-} from "./analytics";
+} from "./types";
 import { dollarsText, longDay, money, moneyRound, parseMoney, parsePercent, percent, todayLocal } from "./format";
 import Modal, { useSave } from "./Modal";
 

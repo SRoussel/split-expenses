@@ -2,7 +2,8 @@
 // against the same months a year before, by category and by merchant.
 
 import { useMemo } from "react";
-import { priceChanges, type Filters, type PriceChange, type Txn } from "./analytics";
+import { priceChanges, type Filters, type PriceChange } from "./analytics";
+import { type Txn } from "./types";
 import Lede, { Fig } from "./Lede";
 import { DivergingBar } from "./ChangesView";
 import { categoryLabel, moneyRound, percent, rangeLabel } from "./format";

@@ -1,0 +1,225 @@
+// The desktop page's views, rendered to HTML with made-up transactions: each one draws
+// without throwing and says what it should. Effects (fetching, key handlers) don't run here.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { renderToString } from "react-dom/server";
+import { byMerchant, type Filters } from "./analytics.ts";
+import BudgetsView from "./BudgetsView.tsx";
+import ChangesView from "./ChangesView.tsx";
+import FilterBar from "./FilterBar.tsx";
+import MerchantsPanel from "./MerchantsPanel.tsx";
+import Overview from "./Overview.tsx";
+import PricesView from "./PricesView.tsx";
+import RecurringView from "./RecurringView.tsx";
+import ReviewView from "./ReviewView.tsx";
+import Sidebar from "./Sidebar.tsx";
+import TransactionsPanel from "./TransactionsPanel.tsx";
+import type { Data, Txn } from "./types.ts";
+import WorthView from "./WorthView.tsx";
+import YearView from "./YearView.tsx";
+
+const INCOME = "income";
+const CATEGORIES = ["groceries", "dining", "household", "other"];
+
+let n = 0;
+function txn(date: string, cents: number, merchant: string, category: string, extra: Partial<Txn> = {}): Txn {
+  n += 1;
+  return {
+    id: `t${n}`,
+    date,
+    cents,
+    vendor: merchant.toUpperCase(),
+    auto: merchant,
+    merchant,
+    category,
+    kind: "personal",
+    person: "me",
+    source: ".",
+    ...extra,
+  };
+}
+
+// A year of made-up months: groceries and a streaming plan every month, a paycheck, and a
+// dinner shared with the partner. Newest first, as split-insights sends them.
+const TXNS: Txn[] = [];
+for (let m = 1; m <= 12; m++) {
+  const mm = String(m).padStart(2, "0");
+  TXNS.push(
+    txn(`2025-${mm}-03`, 8_000 + m * 100, "Corner Grocer", "groceries"),
+    txn(`2025-${mm}-10`, 1_599, "Streamy", "other"),
+    txn(`2025-${mm}-15`, 400_000, "Acme Payroll", INCOME),
+    txn(`2025-${mm}-20`, 6_000, "Bistro Uno", "dining", { kind: "shared", person: m % 2 ? "me" : "partner" }),
+  );
+}
+TXNS.sort((a, b) => (a.date < b.date ? 1 : -1));
+
+const DATA: Data = {
+  transactions: TXNS,
+  sources: [
+    { dir: ".", person: "me", rows: TXNS.length, kept: TXNS.length, skipped: 0, updated: "2026-01-01T00:00:00" },
+  ],
+  sent: [],
+  categories: CATEGORIES,
+  income: INCOME,
+  me: "me",
+  budgets: { groceries: 90_000 },
+};
+
+const FILTERS: Filters = {
+  from: "2025-01",
+  to: "2025-12",
+  person: null,
+  kind: null,
+  category: null,
+  merchant: null,
+  month: null,
+  query: "",
+};
+
+const noop = () => {};
+const save = async () => {};
+const autos = new Map(TXNS.map((t) => [t.merchant, new Set([t.auto])]));
+// Text as it reads: React's <!-- --> markers between pieces of text add nothing.
+const text = (html: string) =>
+  html
+    .replace(/<!-- -->/g, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ");
+
+test("the overview says what was spent and lists the merchants", () => {
+  const html = text(
+    renderToString(
+      <Overview
+        txns={TXNS}
+        income={INCOME}
+        me="me"
+        allCategories={CATEGORIES}
+        f={FILTERS}
+        set={noop}
+        preset="12m"
+        autosByMerchant={autos}
+        onRename={save}
+        onAdd={noop}
+        onClassify={save}
+        onRemember={save}
+      />,
+    ),
+  );
+  assert.match(html, /You spent/);
+  assert.match(html, /in the last 12 months/);
+  for (const m of ["Corner Grocer", "Streamy", "Bistro Uno"]) assert.match(html, new RegExp(m));
+});
+
+test("the overview narrowed to a merchant names it", () => {
+  const html = text(
+    renderToString(
+      <Overview
+        txns={TXNS}
+        income={INCOME}
+        me="me"
+        allCategories={CATEGORIES}
+        f={{ ...FILTERS, merchant: "Streamy" }}
+        set={noop}
+        preset="12m"
+        autosByMerchant={autos}
+        onRename={save}
+        onAdd={noop}
+        onClassify={save}
+        onRemember={save}
+      />,
+    ),
+  );
+  assert.match(html, /at Streamy/);
+});
+
+test("the sidebar shows the views and where the transactions came from", () => {
+  const html = text(renderToString(<Sidebar data={DATA} screen="overview" onScreen={noop} toGo={3} changes={0} />));
+  assert.match(html, /Where the money goes/);
+  assert.match(html, /Go through statements/);
+  assert.match(html, /48 transactions/);
+});
+
+test("the filter bar offers whose, when there are two of you", () => {
+  const html = text(
+    renderToString(
+      <FilterBar
+        overview
+        f={FILTERS}
+        set={noop}
+        preset="12m"
+        onPreset={noop}
+        people={["me", "partner"]}
+        me="me"
+        searchRef={{ current: null }}
+        onExport={noop}
+      />,
+    ),
+  );
+  assert.match(html, /Whose/);
+  assert.match(html, /Export for the phone/);
+});
+
+test("the merchants and transactions panels list what they're given", () => {
+  assert.match(
+    text(
+      renderToString(
+        <MerchantsPanel
+          rows={byMerchant(TXNS, INCOME)}
+          selected={null}
+          onSelect={noop}
+          autosByMerchant={autos}
+          onRename={save}
+        />,
+      ),
+    ),
+    /Corner Grocer/,
+  );
+  const html = text(
+    renderToString(
+      <TransactionsPanel
+        txns={TXNS.slice(0, 4)}
+        all={TXNS}
+        me="me"
+        income={INCOME}
+        categories={CATEGORIES}
+        onMerchant={noop}
+        onAdd={noop}
+        onClassify={save}
+        onRemember={save}
+      />,
+    ),
+  );
+  assert.match(html, /Bistro Uno/);
+});
+
+test("the other views draw from the same transactions", () => {
+  const views = {
+    changes: <ChangesView txns={TXNS} income={INCOME} month={null} onMonth={noop} onOpen={noop} />,
+    budgets: (
+      <BudgetsView
+        txns={TXNS}
+        income={INCOME}
+        budgets={DATA.budgets!}
+        month="2025-12"
+        onMonth={noop}
+        onSave={save}
+        onOpen={noop}
+      />
+    ),
+    recurring: <RecurringView txns={TXNS} income={INCOME} today="2025-12-31" onOpen={noop} />,
+    prices: <PricesView txns={TXNS} income={INCOME} onOpen={noop} />,
+    year: <YearView txns={TXNS} income={INCOME} onOpen={noop} />,
+  };
+  for (const [name, view] of Object.entries(views)) {
+    assert.ok(text(renderToString(view)).trim().length > 0, `${name} drew nothing`);
+  }
+  assert.match(text(renderToString(views.recurring)), /Streamy/, "a monthly charge is recurring");
+  assert.match(text(renderToString(views.budgets)), /Groceries/);
+});
+
+test("the views that load from split-insights start out waiting", () => {
+  // Their fetches run in effects, which don't run here: just check they draw before the answer.
+  assert.doesNotThrow(() => renderToString(<WorthView txns={TXNS} income={INCOME} />));
+  assert.doesNotThrow(() => renderToString(<ReviewView me="me" onChanged={noop} onExport={noop} />));
+});

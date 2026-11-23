@@ -2,7 +2,8 @@
 // schedule. Shows what each costs a year, when the next one is due, and price changes.
 
 import { useMemo } from "react";
-import { findRecurring, type Filters, type Recurring, type Txn } from "./analytics";
+import { findRecurring, type Filters, type Recurring } from "./analytics";
+import { type Txn } from "./types";
 import Lede, { Fig } from "./Lede";
 import { categoryLabel, dayLabel, money, moneyRound } from "./format";
 import { Sparkline } from "./MonthChart";

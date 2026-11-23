@@ -2,7 +2,7 @@
 // keeps these in desktop-data/added.json, and they count everywhere the others do.
 
 import { useState } from "react";
-import type { Kind, Txn } from "./analytics";
+import type { Kind, Txn } from "./types";
 import { categoryLabel, monthName, personLabel, todayLocal } from "./format";
 import Modal, { useSave } from "./Modal";
 

@@ -2,7 +2,8 @@
 // moved, where you went for the first time, and the regulars you skipped.
 
 import { useMemo } from "react";
-import { monthOf, monthRange, shiftMonth, whatChanged, type Filters, type Mover, type Txn } from "./analytics";
+import { monthOf, monthRange, shiftMonth, whatChanged, type Filters, type Mover } from "./analytics";
+import { type Txn } from "./types";
 import Lede, { Fig } from "./Lede";
 import { categoryLabel, dayLabel, monthName, moneyRound, rangeLabel } from "./format";
 
