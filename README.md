@@ -90,12 +90,12 @@ CI only runs the checks below and compiles the desktop app. It never deploys and
 ## Tests
 
     uv run python -m unittest discover -s tests -v    # the scripts
-    cd web && npm test                                 # the app's ledger and spending math, and the desktop page's analytics
+    cd web && npm test                                 # the app's ledger and spending math, and the desktop page's analytics and views
     cd web && npm run test:api                         # the backend, against a throwaway database
 
-And the linters and formatting checks, which CI also runs:
+And the linters, type check and formatting checks, which CI also runs:
 
-    uv run ruff check && uv run ruff format --check
+    uv run ruff check && uv run ruff format --check && uv run mypy
     cd web && npm run lint && npm run format:check
 
 ## Layout

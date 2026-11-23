@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from split_expenses import review
 
@@ -76,6 +77,16 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual(self.state(), {"done": [], "vendor_rules": {}})
         with self.assertRaises(ValueError):
             review.undo(self.root, "me", "me", self.cache)
+
+    def test_undo_keeps_only_the_last_steps(self):
+        with mock.patch.object(review, "MAX_UNDO", 2):
+            self.answer(self.group("out|starbucks"), "exclude")
+            self.answer(self.group("out|costco whse"), "exclude")
+            self.answer(self.group("in|acme payroll"), "exclude")
+            self.assertEqual(review.undo(self.root, "me", "me", self.cache)["undone"], "ACME PAYROLL")
+            self.assertEqual(review.undo(self.root, "me", "me", self.cache)["undone"], "COSTCO WHSE")
+            with self.assertRaises(ValueError):
+                review.undo(self.root, "me", "me", self.cache)
 
     def test_already_recorded_isnt_added_twice(self):
         (self.root / "personal_transactions.csv").write_text(

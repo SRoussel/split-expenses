@@ -32,6 +32,18 @@ OFX_CARD = (
 )
 
 
+class MoneyTest(unittest.TestCase):
+    def test_to_cents(self):
+        from split_expenses.money import to_cents
+
+        self.assertEqual(to_cents("$1,234.56"), 123456)
+        self.assertEqual(to_cents("-4.75"), -475)
+        self.assertEqual(to_cents("(12.00)"), -1200)
+        self.assertEqual(to_cents(" 0.1 "), 10)
+        for bad in ("", "abc", "nan", "Infinity"):
+            self.assertIsNone(to_cents(bad), bad)
+
+
 class StatementBalanceTest(unittest.TestCase):
     def test_bank_statement(self):
         self.assertEqual(

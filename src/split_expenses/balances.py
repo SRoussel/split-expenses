@@ -16,6 +16,9 @@ import re
 import uuid
 from datetime import datetime
 from pathlib import Path
+from typing import TypeGuard
+
+from .money import to_cents
 
 TYPES = {
     # type: (group, counts as debt)
@@ -30,15 +33,6 @@ TYPES = {
     "loan": ("debt", True),
 }
 MONTHS = "january|february|march|april|may|june|july|august|september|october|november|december"
-
-
-def to_cents(text):
-    s = text.replace("$", "").replace(",", "").strip()
-    neg = s.startswith("-") or (s.startswith("(") and s.endswith(")"))
-    try:
-        return round(float(s.strip("-()")) * 100) * (-1 if neg else 1)
-    except ValueError:
-        return None
 
 
 def long_date(text):
@@ -183,7 +177,10 @@ def holdings_total(rows, value_i, account_i, text, filename, file_date, names=(N
     """Each account's total, and the funds it's made of (`lines`: symbol, name, cents) when
     the file names them, so the page can tell what the account holds."""
     symbol_i, name_i = names
-    totals, total_rows, lines = {}, {}, {}
+    # Keyed by the account's last four digits; None when neither the row nor the file name says.
+    totals: dict[str | None, int] = {}
+    total_rows: dict[str | None, int] = {}
+    lines: dict[str | None, list[dict]] = {}
 
     def cell(r, i):
         return r[i].strip() if i is not None and i < len(r) else ""
@@ -326,7 +323,7 @@ def write_accounts(path, data):
     tmp.replace(path)
 
 
-def valid_date(d):
+def valid_date(d: object) -> TypeGuard[str]:
     return isinstance(d, str) and bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", d))
 
 

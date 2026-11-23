@@ -9,19 +9,12 @@ from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from split_expenses import insights
-from split_expenses.insights import (
-    app_status,
-    change_added,
-    classify,
-    export,
-    load,
-    merchant_names,
-    remember,
-    rename,
-    send_to_app,
-    sent,
-)
+from split_expenses import budgets, exports, insights, phone_app, summary, worth
+from split_expenses.exports import export
+from split_expenses.merchants import merchant_names, rename
+from split_expenses.phone_app import app_status, send_to_app
+from split_expenses.sent_log import sent
+from split_expenses.transactions import change_added, classify, load, remember
 
 
 def write(folder, name, rows, mtime):
@@ -539,13 +532,13 @@ class SendToAppTest(unittest.TestCase):
         send_to_app(self.root, {"person": "me", "start": "2000-01-01", "end": "2100-01-01"})
         payload = [c for c in FakeApp.calls if c[1] == "/api/desktop/import"][-1][2]
         self.assertNotIn("budgets", payload, "never set here: the app's are left alone")
-        insights.save_budgets(self.root, {"groceries": 80000})
+        budgets.save_budgets(self.root, {"groceries": 80000})
         out = send_to_app(self.root, {"person": "me", "start": "2000-01-01", "end": "2100-01-01"})
         payload = [c for c in FakeApp.calls if c[1] == "/api/desktop/import"][-1][2]
         self.assertEqual(payload["budgets"], {"groceries": 80000})
         self.assertEqual(out["summary"]["budgets"], {"groceries": 80000}, "the file carries them too")
-        insights.save_budgets(self.root, {})
-        insights.send_budgets(self.root)
+        budgets.save_budgets(self.root, {})
+        phone_app.send_budgets(self.root)
         self.assertEqual(
             FakeApp.calls[-1][1:3], ("/api/desktop/budgets", {"budgets": {}}), "cleared here, cleared there"
         )
@@ -558,7 +551,7 @@ class SendToAppTest(unittest.TestCase):
         self.assertEqual(payload["net_worth"], note)
         self.assertEqual(out["summary"]["net_worth"], note, "the file carries it too")
         first = {"month": "2026-10", "cents": -500, "previous_month": None, "previous_cents": None}
-        self.assertEqual(insights.clean_net_worth(first), first, "a first month, and it can be negative")
+        self.assertEqual(exports.clean_net_worth(first), first, "a first month, and it can be negative")
         for bad in (
             {**note, "accounts": []},  # nothing but the totals
             {**note, "month": "2026-13"},
@@ -568,7 +561,7 @@ class SendToAppTest(unittest.TestCase):
             "252400",
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                insights.clean_net_worth(bad)
+                exports.clean_net_worth(bad)
 
     def test_splits_go_to_the_app_paid_by_whoever_the_statement_is_for(self):
         t = next(t for t in load(self.root)["transactions"] if t["person"] == "me" and t["kind"] == "shared")
@@ -811,7 +804,7 @@ class SplitTest(unittest.TestCase):
         self.split("CAFE2026-03-02", 70)
         self.split("CAFE2026-04-01", 70.0)
         self.split("HARDWARE2026-03-03", 33.5, category="household")
-        s = insights.build_summary(load(self.root)["transactions"])
+        s = summary.build_summary(load(self.root)["transactions"])
         self.assertEqual(s["shared"], {"count": 1, "total_cents": 10000, "months": {"2026-03": {"groceries": 10000}}})
         self.assertEqual(
             s["splits"],
@@ -831,7 +824,7 @@ class SplitTest(unittest.TestCase):
         for key in self.ids:
             t = next(t for t in load(self.root)["transactions"] if t["id"] == self.ids[key])
             self.split(key, 60, category=t["category"])
-        s = insights.build_summary(load(self.root)["transactions"])
+        s = summary.build_summary(load(self.root)["transactions"])
         self.assertNotIn("shared", s)
         self.assertEqual([g["share_pct"] for g in s["splits"]], [60])
 
@@ -839,14 +832,14 @@ class SplitTest(unittest.TestCase):
         self.split("CAFE2026-03-02", 70)
         self.split("CAFE2026-04-01", 70)
         self.split("GROCER2026-03-01", None, category="groceries", kind="personal")
-        s = insights.build_summary(load(self.root)["transactions"], shared_from="2026-03-03")
+        s = summary.build_summary(load(self.root)["transactions"], shared_from="2026-03-03")
         self.assertEqual(s["shared"]["months"], {"2026-03": {"household": 4000}})
         self.assertEqual(s["splits"][0]["months"], {"2026-04": {"dining": 2000}})
         self.assertEqual(s["personal"]["months"], {"2026-03": {"groceries": 10000}}, "personal still goes")
         self.assertEqual((s["start"], s["shared_from"]), ("2026-03-01", "2026-03-03"))
-        late = insights.build_summary(load(self.root)["transactions"], shared_from="2026-05-01")
+        late = summary.build_summary(load(self.root)["transactions"], shared_from="2026-05-01")
         self.assertEqual([k for k in ("shared", "splits", "shared_from") if k in late], [], "just personal")
-        self.assertNotIn("shared_from", insights.build_summary(load(self.root)["transactions"]))
+        self.assertNotIn("shared_from", summary.build_summary(load(self.root)["transactions"]))
 
 
 class AddedTest(unittest.TestCase):
@@ -993,10 +986,10 @@ class LatestStatementsTest(unittest.TestCase):
             )
             (root / "statements" / "checking-3344.csv").write_text(checking)
             (root / "statements" / "jordan" / "checking-7788.csv").write_text(checking.replace("2026", "2025"))
-            insights.change_worth(
+            worth.change_worth(
                 root, {"op": "add", "name": "Joint checking", "type": "checking", "owner": "me", "match": "3344"}
             )
-            got = [(s["person"], s["ref"], s["date"], s["name"]) for s in insights.latest_statements(root)]
+            got = [(s["person"], s["ref"], s["date"], s["name"]) for s in worth.latest_statements(root)]
             self.assertEqual(
                 got, [("jordan", "7788", "2025-01-31", None), ("me", "3344", "2026-01-31", "Joint checking")]
             )
@@ -1009,8 +1002,8 @@ class HoldingsTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         write(self.root, "personal_transactions.csv", [["2026-03-01", "10.00", "A", "dining"]], 300)
-        insights.change_worth(self.root, {"op": "add", "name": "401k", "type": "retirement", "owner": "me"})
-        self.acct = insights.worth(self.root)["accounts"][0]["id"]
+        worth.change_worth(self.root, {"op": "add", "name": "401k", "type": "retirement", "owner": "me"})
+        self.acct = worth.worth(self.root)["accounts"][0]["id"]
         self.fund = {"id": "vti", "name": "  Total   US ", "us": 100, "intl": 0, "bonds": 0, "cash": 0}
 
     def tearDown(self):
@@ -1025,20 +1018,20 @@ class HoldingsTest(unittest.TestCase):
         }
 
     def test_saved_and_shown_with_net_worth(self):
-        saved = insights.save_holdings(self.root, self.doc())
+        saved = worth.save_holdings(self.root, self.doc())
         self.assertEqual(saved["funds"][0]["name"], "Total US")
         self.assertIsNone(saved["funds"][0]["ticker"])
-        with_ticker = insights.save_holdings(self.root, self.doc(funds=[{**self.fund, "ticker": " vti "}]))
+        with_ticker = worth.save_holdings(self.root, self.doc(funds=[{**self.fund, "ticker": " vti "}]))
         self.assertEqual(with_ticker["funds"][0]["ticker"], "VTI")
-        saved = insights.save_holdings(self.root, self.doc())
+        saved = worth.save_holdings(self.root, self.doc())
         self.assertRegex(saved["funds"][0]["updated"], r"\d{4}-\d{2}-\d{2}")
-        self.assertEqual(insights.worth(self.root)["holdings"], saved)
+        self.assertEqual(worth.worth(self.root)["holdings"], saved)
 
     def test_updated_moves_only_when_the_mix_changes(self):
         before = {"funds": [{**self.fund, "updated": "2025-01-01"}]}
-        same = insights.clean_holdings(self.doc(), {self.acct}, before=before, today="2026-11-12")
+        same = worth.clean_holdings(self.doc(), {self.acct}, before=before, today="2026-11-12")
         self.assertEqual(same["funds"][0]["updated"], "2025-01-01")
-        moved = insights.clean_holdings(
+        moved = worth.clean_holdings(
             self.doc(funds=[{**self.fund, "us": 90, "bonds": 10}]), {self.acct}, before=before, today="2026-11-12"
         )
         self.assertEqual(moved["funds"][0]["updated"], "2026-11-12")
@@ -1063,26 +1056,26 @@ class HoldingsTest(unittest.TestCase):
         ]
         for body in bad:
             with self.subTest(body=body), self.assertRaises(ValueError):
-                insights.save_holdings(self.root, body)
+                worth.save_holdings(self.root, body)
 
     def test_a_deleted_account_drops_out(self):
-        insights.save_holdings(self.root, self.doc())
-        insights.change_worth(self.root, {"op": "delete", "id": self.acct})
-        h = insights.worth(self.root)["holdings"]
+        worth.save_holdings(self.root, self.doc())
+        worth.change_worth(self.root, {"op": "delete", "id": self.acct})
+        h = worth.worth(self.root)["holdings"]
         self.assertEqual((h["accounts"], [f["id"] for f in h["funds"]]), ({}, ["vti"]))
 
     def test_reading_leaves_out_only_what_is_broken(self):
-        insights.save_holdings(self.root, self.doc())
+        worth.save_holdings(self.root, self.doc())
         path = self.root / "desktop-data" / "holdings.json"
         data = json.loads(path.read_text())
         data["funds"].append({"id": "bad", "name": "Half", "us": 50, "intl": 0, "bonds": 0, "cash": 0})
         data["accounts"]["gone"] = {"date": "2026-11-01", "lines": [{"fund": "vti", "cents": 1}]}
         path.write_text(json.dumps(data))
-        h = insights.worth(self.root)["holdings"]
+        h = worth.worth(self.root)["holdings"]
         self.assertEqual([f["id"] for f in h["funds"]], ["vti"], "the bad fund is left out, not everything")
         self.assertEqual(list(h["accounts"]), [self.acct])
         self.assertEqual(h["target"], {"stocks": 80, "intl": 30})
 
     def test_a_ticker_in_the_name_fills_in_the_ticker(self):
-        saved = insights.save_holdings(self.root, self.doc(funds=[{**self.fund, "name": "Total US stock (vti)"}]))
+        saved = worth.save_holdings(self.root, self.doc(funds=[{**self.fund, "name": "Total US stock (vti)"}]))
         self.assertEqual(saved["funds"][0]["ticker"], "VTI")

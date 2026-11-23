@@ -17,20 +17,31 @@ import re
 import threading
 from pathlib import Path
 
+from .people import valid_name
+
 PARSE_VERSION = 1
-NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
 _lock = threading.Lock()
 _reading = threading.Lock()  # one read of the statements at a time: the first one fills the cache for the rest
 STATEMENT_EXTS = (".pdf", ".csv", ".ofx", ".qfx")
 MAX_FILE = 15_000_000
-_undo = {}  # (root, person) -> what each answer changed, newest last
+# (root, person) -> what each answer changed, newest last. Each step keeps a copy of the
+# transaction files from before it, so only the last MAX_UNDO are kept. It's only in memory
+# on purpose: after a restart the files may have changed in the terminal since, and putting
+# old copies back would lose that.
+_undo: dict[tuple[str, str], list[dict]] = {}
+MAX_UNDO = 50
+
+
+def _remember_undo(root, person, action):
+    stack = _undo.setdefault((str(root), person), [])
+    stack.append(action)
+    del stack[:-MAX_UNDO]
 
 
 def _ss():
-    try:  # needs pdfplumber, so only when this is used
-        from . import split_statements
-    except ImportError:  # run as a plain script
-        import split_statements
+    """split_statements needs pdfplumber, so it's only imported once statements are gone through."""
+    from . import split_statements
+
     return split_statements
 
 
@@ -39,7 +50,7 @@ def people(root, me):
     folder = Path(root) / "statements"
     if not folder.is_dir():
         return [me]
-    others = sorted(p.name.lower() for p in folder.iterdir() if p.is_dir() and NAME_RE.fullmatch(p.name))
+    others = sorted(p.name.lower() for p in folder.iterdir() if p.is_dir() and valid_name(p.name))
     return [me, *[p for p in others if p != me]]
 
 
@@ -48,7 +59,7 @@ def places(root, person, me):
     root = Path(root)
     if person == me:
         folder, base = root / "statements", root
-    elif isinstance(person, str) and NAME_RE.fullmatch(person):
+    elif valid_name(person):
         folder, base = root / "statements" / person.lower(), root / "data" / person.lower()
     else:
         raise ValueError("whose statements?")
@@ -232,7 +243,7 @@ def accept_remembered(root, person, me, cache_path):
         )
         state["done"] = sorted(set(state["done"]) | set(action["keys"]))
         ss.save_state(state_path, state)
-        _undo.setdefault((str(root), person), []).append(action)
+        _remember_undo(root, person, action)
     return {**pending(root, person, me, cache_path), "skipped": skipped, "accepted": n}
 
 
@@ -272,7 +283,7 @@ def answer(root, person, me, cache_path, body):
             if side in ("out", "in"):
                 remember(g["vendor_key"] if side == "out" else "in:" + g["vendor_key"], choice)
         ss.save_state(state_path, state)
-        _undo.setdefault((str(root), person), []).append(action)
+        _remember_undo(root, person, action)
     return {**pending(root, person, me, cache_path), "skipped": skipped}
 
 
@@ -300,10 +311,8 @@ def undo(root, person, me, cache_path):
 def finish(root, person, me, cache_path):
     """What `split-ledger finish` does: summarize this batch for the phone app, then move it
     into archive/<date>/. Returns where the summary went, and what it printed."""
-    try:
-        from . import split_ledger
-    except ImportError:  # run as a plain script
-        import split_ledger
+    from . import split_ledger
+
     places(root, person, me)  # checks the name
     args = argparse.Namespace(person=None if person == me else person, no_personal=False, name=None, root=str(root))
     out = io.StringIO()
