@@ -10,7 +10,6 @@ SPENDING = [
     "utilities",
     "transport",
     "health",
-    "hobbies",
     "entertainment",
     "travel",
     "gift",
@@ -22,7 +21,7 @@ SPENDING = [
 INCOME = "income"
 
 # Categories that were retired, and where their old rows go when a file still has them.
-RETIRED = {"subscriptions": "other", "fees": "other"}
+RETIRED = {"subscriptions": "other", "fees": "other", "hobbies": "other"}
 
 
 def current(category):

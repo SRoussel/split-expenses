@@ -185,9 +185,9 @@ test("what changed: a month against the average of the months before", () => {
     txn("2026-03-10", 10000, "Freshway", "groceries"),
     txn("2026-04-10", 16000, "Freshway", "groceries"),
     // A gym every month until April.
-    txn("2026-01-02", 5000, "Gym", "hobbies"),
-    txn("2026-02-02", 5000, "Gym", "hobbies"),
-    txn("2026-03-02", 5000, "Gym", "hobbies"),
+    txn("2026-01-02", 5000, "Gym", "health"),
+    txn("2026-02-02", 5000, "Gym", "health"),
+    txn("2026-03-02", 5000, "Gym", "health"),
     // Somewhere new in April.
     txn("2026-04-20", 2500, "New Place", "dining"),
     txn("2026-04-21", 1500, "New Place", "dining"),
@@ -200,7 +200,7 @@ test("what changed: a month against the average of the months before", () => {
   assert.deepEqual(c.categories[0], { key: "groceries", now: 16000, usual: 10000, diff: 6000 });
   assert.deepEqual(
     c.categories.map((x) => x.key),
-    ["groceries", "hobbies", "dining"],
+    ["groceries", "health", "dining"],
   );
   assert.deepEqual(c.fresh, [{ merchant: "New Place", category: "dining", total: 4000, count: 2 }]);
   assert.deepEqual(c.missing, [{ merchant: "Gym", usual: 5000, last: "2026-03-02" }]);
@@ -213,7 +213,7 @@ test("recurring: steady pace and amount, price changes, and ones that stopped", 
   const rows = [
     ...monthly("Streamy", [1599, 1599, 1599, 1799, 1799, 1799]), // went up in April
     ...monthly("Old App", [499, 499, 499], 1), // stopped after March
-    ...monthly("Gym", [5000, 5000, 5000, 5000, 5000, 5000], 1, "hobbies"),
+    ...monthly("Gym", [5000, 5000, 5000, 5000, 5000, 5000], 1, "health"),
     txn("2025-06-01", 9900, "Annual Thing", "other"),
     txn("2026-06-02", 9900, "Annual Thing", "other"),
     // Two plans at one store, and a one-off charge at the gym.
@@ -222,7 +222,7 @@ test("recurring: steady pace and amount, price changes, and ones that stopped", 
       txn(`2026-0${mo}-05`, 299, "App Store", "entertainment"),
       txn(`2026-0${mo}-20`, 999, "App Store", "entertainment"),
     ]),
-    txn("2025-12-28", 1898, "Gym", "hobbies"),
+    txn("2025-12-28", 1898, "Gym", "health"),
     // Electricity: every month, never the same amount.
     ...monthly("Power Co", [8812, 6420, 5133, 7790, 11020, 9375], 1, "utilities"),
     // The same grocery bill twice, by chance, ten months apart.
