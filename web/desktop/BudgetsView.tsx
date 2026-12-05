@@ -1,6 +1,6 @@
 // Budgets: a monthly amount per category for the household (shared and personal, both of you),
-// and each month's spending against it, beside the five months before it (shaded in one green,
-// darker for a bigger month in that category). Saved by split-insights in desktop-data/budgets.json.
+// and each month's spending against it, beside the five months before it: shaded in the
+// category's own colour, stronger for a bigger month in that category. Saved by split-insights in desktop-data/budgets.json.
 
 import { sendBudgets } from "./api";
 import { useEffect, useMemo, useState } from "react";
@@ -8,7 +8,7 @@ import { budgetRows, monthOf, monthRange, shiftMonth, suggestBudget, type Budget
 import { type Txn } from "./types";
 import Lede, { Fig } from "./Lede";
 import { categoryLabel, dayLabel, money, moneyRound, monthLabel, monthName } from "./format";
-import CatDot from "./CatDot";
+import CatDot, { categoryColor, hasHue } from "./CatDot";
 
 export default function BudgetsView({
   txns,
@@ -219,8 +219,11 @@ export default function BudgetsView({
   );
 }
 
-/** Six steps of one green, --heat-0 … --heat-5 in desktop.css. */
-const STEPS = 6;
+/** How much of the category's colour each of six steps takes, faint to full. */
+const MIX = [8, 18, 30, 46, 68, 90];
+const STEPS = MIX.length;
+/** Strong steps take white figures, except on the light hues (grey, travel's gold), which keep dark ones. */
+const lightHue = (category: string) => !hasHue(category) || category === "travel";
 
 function Row({
   row: r,
@@ -269,8 +272,14 @@ function Row({
         return (
           <td
             key={i}
-            className={`num past heat${c > 0 && step >= 4 ? " deep" : ""}`}
-            style={c > 0 ? ({ "--heat": `var(--heat-${step})` } as React.CSSProperties) : undefined}
+            className={`num past heat${c > 0 && step >= 4 ? (lightHue(r.category) ? " deep dark-ink" : " deep") : ""}`}
+            style={
+              c > 0
+                ? ({
+                    "--heat": `color-mix(in srgb, ${categoryColor(r.category)} ${MIX[step]}%, var(--panel))`,
+                  } as React.CSSProperties)
+                : undefined
+            }
           >
             {c > 0 ? moneyRound(c) : <span className="muted">–</span>}
           </td>

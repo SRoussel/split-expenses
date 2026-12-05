@@ -2585,7 +2585,10 @@ dialog.export.wide {
   box-shadow: inset 0 0 0 1px var(--panel);
 }
 .budgets td.heat.deep {
-  color: var(--heat-ink);
+  color: #ffffff; /* on the category's own colour at 68% or more */
+}
+.budgets td.heat.deep.dark-ink {
+  color: #1d211f;
 }
 .budgets th.past,
 .budgets td.past {
