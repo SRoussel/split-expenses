@@ -18,7 +18,7 @@ It has three parts:
 
 - **Python scripts** that run on my computer. One reads bank statements (PDFs, or the CSV and OFX files banks let you download) and walks me through every transaction so I can mark it as mine, shared, or neither, with a category. The other keeps a running ledger and makes a small summary file for the app. See [src/split_expenses/README.md](src/split_expenses/README.md).
 - **A web app** we both use from our phones. It shows the balance, lets either of us add an expense or settle up, and has spending and cash flow reports by month and category. It runs on Cloudflare (a Worker plus a D1 database). See [web/README.md](web/README.md).
-- **A desktop page** for digging into every transaction, both of ours, on my computer: where the money goes, what changed this month, recurring charges, a year in review, and our net worth. `uv run split-insights` serves it locally, so the details never leave the machine. It also comes as a desktop app with its own window. See the split-insights section of [src/split_expenses/README.md](src/split_expenses/README.md#split-insights).
+- **A desktop page** for digging into every transaction, both of ours, on my computer: where the money goes, what changed this month, recurring charges, a year in review, and our net worth. `uv run split-insights` serves it locally, so the details never leave the machine. `--window` opens it in a window of its own, and there's a Start menu shortcut for that. See the split-insights section of [src/split_expenses/README.md](src/split_expenses/README.md#split-insights).
 
 It's built for exactly two people. The app won't let a third person join.
 
@@ -71,7 +71,7 @@ For the desktop page, build it once and start it from the repo root:
     cd web && npm run build:desktop && cd ..
     uv run split-insights
 
-It opens at http://127.0.0.1:8765. To run it as an app in its own window instead, see the split-insights section of [src/split_expenses/README.md](src/split_expenses/README.md#split-insights) (it needs Rust once).
+It opens at http://127.0.0.1:8765. For a window of its own, `uv run split-insights --window`, and `uv run split-insights --install-shortcut` adds that to the Start menu. See the split-insights section of [src/split_expenses/README.md](src/split_expenses/README.md#split-insights).
 
 ## A typical month
 
@@ -85,7 +85,7 @@ It opens at http://127.0.0.1:8765. To run it as an app in its own window instead
 
 This repo is public, so everything personal is git-ignored: statements and PDFs, `balances/`, transaction CSVs, the ledger, summaries, `data/`, `archive/` and `desktop-data/`. Still, check `git status` before you commit.
 
-CI only runs the checks below and compiles the desktop app. It never deploys and doesn't use any secrets; deploying is a manual step from my computer.
+CI only runs the checks below. It never deploys and doesn't use any secrets; deploying is a manual step from my computer.
 
 ## Tests
 
@@ -104,7 +104,6 @@ And the linters, type check and formatting checks, which CI also runs:
     tests/                tests for the scripts
     web/                  the web app (and its README)
     web/desktop/          the desktop page that split-insights serves
-    web/src-tauri/        the desktop app: a window around that page
     web/shared/           code the app and the Worker share, and the category list (the scripts keep a copy; a test checks they match)
     screenshots/          the pictures in this README (made with made-up data)
     statements/           your statements: PDFs and downloads (git-ignored)

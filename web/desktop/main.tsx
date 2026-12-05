@@ -11,6 +11,9 @@ import "@fontsource/ibm-plex-mono/latin-500.css";
 import "@fontsource/ibm-plex-mono/latin-600.css";
 import "./desktop.css";
 
+// Held open for as long as this page is: `split-insights --window` stops once its window closes.
+new EventSource("/api/alive");
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />

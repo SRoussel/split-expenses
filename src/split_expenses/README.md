@@ -123,7 +123,7 @@ The phone app only ever sees monthly totals. This is the other side: every trans
     cd web && npm install && npm run build:desktop && cd ..
     uv run split-insights
 
-It opens http://127.0.0.1:8765 in your browser (under WSL, your Windows browser). `--port` picks another port, `--no-open` doesn't open the browser, and `--dir` reads the files from another folder. Ctrl+C stops it.
+It opens http://127.0.0.1:8765 in your browser (under WSL, your Windows browser). `--window` opens it in a window of its own instead (below). `--port` picks another port, `--no-open` doesn't open the browser, and `--dir` reads the files from another folder. Ctrl+C stops it.
 
 It reads every `split_transactions.csv` and `personal_transactions.csv` it can find: the current batch, `data/<person>/`, and everything in `archive/`. When the same statement shows up in more than one batch (an archived copy and a second pass, say), the newest file wins, so nothing is counted twice. The terminal prints what came from where.
 
@@ -151,18 +151,10 @@ With a desktop key (`npm run desktop-key`, see [web/README.md](../../web/README.
 
 The page keeps its own files in `desktop-data/` (git-ignored): your renames and refilings. They change what this page shows and what it exports. The transaction CSVs and the ledger stay as they were; the only thing it writes outside its folder is a vendor rule, when you say yes to one. `desktop-data/exports.json` remembers what you exported.
 
-**As an app.** The same page also comes as a desktop app with its own window, built with [Tauri](https://tauri.app). It starts the server itself and stops it when you close the window. In the app, exports save straight to your Downloads folder (under WSL, the Windows one). Building it needs Rust and a couple of system packages, once:
+**In a window of its own.** `uv run split-insights --window` opens the page as an app window, with no tabs or address bar: Edge or Chrome with `--app` (under WSL, the Windows one, so it needs nothing from Linux's GUI libraries). Closing the window stops the server, within half a minute. Without Edge or Chrome it opens a normal browser tab, and closing that tab does the same. If something's already on the port (another window, or `split-insights` in a terminal), it just opens a window on that.
 
-    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-    sudo apt install librsvg2-dev        # the other packages Tauri needs on Ubuntu were already there for me
+    uv run split-insights --install-shortcut
 
-Then, from `web/`:
-
-    npm run app:build      # takes a few minutes the first time
-    npm run app:install    # adds it to the app menu; under WSL, the Windows Start menu
-
-Under WSL, it only appears in the Start menu after WSL restarts: run `wsl --shutdown` from PowerShell, then open Ubuntu again.
-
-`npm run app` runs it without installing. It reads the files in this repo folder; set `SPLIT_DIR` to use another one.
+adds that to the Start menu under WSL (as Split Insights; it starts the server without a console window, like the Start menu's own Linux apps), or to the app menu elsewhere on Linux. It runs in this folder, so run it from the repo root. If the shortcut opens nothing, run `uv run split-insights --window` in a terminal to see why.
 
 To work on the page itself, run `uv run split-insights --no-open` and `npm run dev:desktop` in `web/` together, and open http://localhost:5174.

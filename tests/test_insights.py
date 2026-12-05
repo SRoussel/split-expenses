@@ -4,12 +4,14 @@ import json
 import os
 import tempfile
 import threading
+import time
 import unittest
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
-from split_expenses import budgets, exports, insights, phone_app, summary, worth
+from split_expenses import budgets, exports, insights, phone_app, summary, window, worth
 from split_expenses.exports import export
 from split_expenses.merchants import merchant_names, rename
 from split_expenses.phone_app import app_status, send_to_app
@@ -368,17 +370,6 @@ class ExportTest(unittest.TestCase):
         ]
         self.assertNotIn("personal", s)
 
-    def test_the_app_saves_the_file_itself(self):
-        downloads = self.root / "dl"
-        os.environ["SPLIT_DOWNLOADS"] = str(downloads)
-        try:
-            out = export(self.root, {"person": "me", "start": "2000-01-01", "end": "2100-01-01", "save": True})
-        finally:
-            del os.environ["SPLIT_DOWNLOADS"]
-        self.assertEqual(out["saved"], str(downloads / out["filename"]))
-        self.assertEqual(json.loads(Path(out["saved"]).read_text()), out["summary"])
-        self.assertIsNone(export(self.root, {"person": "me", "start": "2000-01-01", "end": "2100-01-01"})["saved"])
-
     def test_refusals(self):
         for body in (
             {"person": "me", "start": "2030-01-01", "end": "2030-12-31"},
@@ -695,6 +686,22 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["transactions"][0]["merchant"], "Freshway")
 
+    def test_the_page_staying_open_is_counted(self):
+        insights.Handler.presence, insights.Handler.ping = window.Presence(), 0.02
+        self.addCleanup(setattr, insights.Handler, "ping", 5.0)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port)
+        conn.request("GET", "/api/alive", headers={"Host": f"127.0.0.1:{self.port}"})
+        r = conn.getresponse()
+        self.assertEqual((r.status, r.getheader("Content-Type")), (200, "text/event-stream"))
+        self.assertEqual(r.fp.readline(), b": here\n")
+        self.assertEqual(insights.Handler.presence.open, 1)
+        r.close()
+        conn.close()
+        deadline = time.monotonic() + 5
+        while insights.Handler.presence.open and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(insights.Handler.presence.open, 0, "gone once the page closes")
+
     def test_other_sites_cant_make_the_browser_ask(self):
         self.assertEqual(self.request("GET", "/api/data", **{"Sec-Fetch-Site": "cross-site"})[0], 403)
         self.assertEqual(self.request("GET", "/api/app", **{"Sec-Fetch-Site": "same-site"})[0], 403)
@@ -968,6 +975,85 @@ class OpenPageTest(unittest.TestCase):
                 "http://u/", wsl=wsl, which=which, run=lambda c, ran=ran, **k: ran.append(c), browser=opened.append
             )
             self.assertEqual((ran, opened), ([], ["http://u/"]))
+
+
+class WindowTest(unittest.TestCase):
+    def test_wsl_uses_the_windows_edge(self):
+        edge = window.WINDOWS_BROWSERS[0]
+        self.assertEqual(window.app_browser(wsl=True, exists=lambda p: p == edge), edge)
+        self.assertIsNone(window.app_browser(wsl=True, exists=lambda p: False))
+        found = window.app_browser(
+            wsl=False, which=lambda n: f"/usr/bin/{n}" if n == "chromium" else None, platform="linux"
+        )
+        self.assertEqual(found, "/usr/bin/chromium")
+
+    def test_opens_an_app_window_or_else_a_tab(self):
+        ran, tabs = [], []
+        window.open_window(
+            "http://u/", find=lambda: "/x/msedge.exe", run=lambda c, **k: ran.append(c), fallback=tabs.append
+        )
+        self.assertEqual(ran, [["/x/msedge.exe", "--app=http://u/", "--window-size=1440,900"]])
+        self.assertEqual(tabs, [])
+
+        def broken(c, **k):
+            raise OSError
+
+        for find, run in ((lambda: None, ran.append), (lambda: "/x/msedge.exe", broken)):
+            tabs = []
+            window.open_window("http://u/", find=find, run=run, fallback=tabs.append)
+            self.assertEqual(tabs, ["http://u/"])
+
+    def test_gone_only_after_a_while_with_no_page(self):
+        now = [0.0]
+        p = window.Presence(clock=lambda: now[0], first=60, after=15)
+        now[0] = 59
+        self.assertFalse(p.gone(), "the browser gets time to open")
+        p.join()
+        now[0] = 500
+        self.assertFalse(p.gone(), "open, however long")
+        p.join()
+        p.leave()
+        self.assertFalse(p.gone(), "a second page is still open")
+        p.leave()
+        now[0] = 510
+        self.assertFalse(p.gone(), "a reload comes back")
+        now[0] = 516
+        self.assertTrue(p.gone())
+
+    def test_the_server_stops_once_the_window_is_gone(self):
+        class Gone:
+            calls = 0
+
+            def gone(self):
+                self.calls += 1
+                return self.calls > 2
+
+        stopped = threading.Event()
+        server = type("S", (), {"shutdown": lambda self: stopped.set()})()
+        window.stop_when_closed(server, Gone(), every=0.01)
+        self.assertTrue(stopped.wait(5))
+
+    def test_shortcuts(self):
+        script = window.start_menu_script(
+            "/home/me/split expenses", "/home/me/.local/bin/uv", "Ubuntu", window.WSLG, "\\\\wsl.localhost\\it's.ico"
+        )
+        self.assertIn(
+            "$s.Arguments = '-d Ubuntu --cd \"/home/me/split expenses\" -- /home/me/.local/bin/uv run split-insights --window'",
+            script,
+        )
+        self.assertIn("$s.TargetPath = 'C:\\Program Files\\WSL\\wslg.exe'", script)
+        self.assertIn("it''s.ico", script, "quotes in paths are escaped for PowerShell")
+        entry = window.desktop_entry("/home/me/split", "/home/me/.local/bin/uv", "/i.png")
+        self.assertIn('Exec="/home/me/.local/bin/uv" run split-insights --window\nPath=/home/me/split\n', entry)
+
+    def test_a_second_window_opens_on_the_running_server(self):
+        busy = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+        self.addCleanup(busy.server_close)
+        port = busy.server_address[1]
+        opened = []
+        with mock.patch.object(insights, "open_window", opened.append), mock.patch("builtins.print"):
+            insights.main(["--window", "--port", str(port)])
+        self.assertEqual(opened, [f"http://127.0.0.1:{port}/"])
 
 
 if __name__ == "__main__":
