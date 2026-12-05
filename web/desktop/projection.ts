@@ -38,6 +38,8 @@ export interface Plan {
   stockReturn: number;
   stockSwing: number;
   cashReturn: number;
+  /** Extra costs by age, a year's worth each (from a "what if"). In retirement they're taxed like spending. */
+  costs?: Record<number, number>;
 }
 
 /**
@@ -89,9 +91,10 @@ export function historyAverage(): number {
 
 /** One year's money in or out at a given age, in cents. Withdrawals include the tax on them. */
 export function flow(p: Plan, age: number): number {
-  if (age < p.retireAge) return p.saveMonthly * 12;
+  const cost = p.costs?.[age] ?? 0;
+  if (age < p.retireAge) return p.saveMonthly * 12 - cost;
   const other = age >= p.otherIncomeAge ? p.otherIncomeMonthly : 0;
-  const need = (p.spendMonthly - other) * 12;
+  const need = (p.spendMonthly - other) * 12 + cost;
   if (need <= 0) return -need;
   // To spend `need` after tax, take out more from the part that's taxed.
   return -need / (1 - Math.min(0.9, p.taxRate * p.pretaxShare));
@@ -210,4 +213,56 @@ export function odds(share: number): string {
   if (share < 0.005) return "almost none of the";
   if (share < 0.05) return "fewer than 1 in 20";
   return `about ${Math.round(share * 10)} in 10`;
+}
+
+/** A "what if": something bought once now, or a cost each month for some years (null: for good). */
+export type Change = { once: number } | { monthly: number; years: number | null };
+
+/** The plan with the change in it. */
+export function withChange(p: Plan, c: Change): Plan {
+  if ("once" in c) return { ...p, start: p.start - c.once };
+  const costs = { ...(p.costs ?? {}) };
+  const until = c.years === null ? p.endAge : Math.min(p.endAge, p.age + c.years - 1);
+  for (let a = p.age; a <= until; a++) costs[a] = (costs[a] ?? 0) + c.monthly * 12;
+  return { ...p, costs };
+}
+
+export interface WhatIf {
+  /** The middle outcome at retirement, before and with the change. */
+  atRetirement: [number, number];
+  /** The share of futures where the money lasts, before and with. */
+  lasts: [number, number];
+  /** What you could spend a month and have it last in 9 of 10, before and with. */
+  canSpend: [number, number];
+  /** How much later you'd retire (in years, with a fraction) to spend what you could before; null past 10 years. */
+  retireLater: number | null;
+}
+
+/**
+ * What a change costs you, seen a few ways, with the same random draws as the plan's own picture.
+ * `before` and `base` are the plan's own projection and sustainable spending, which the page
+ * already has; they're worked out here when not given.
+ */
+export function whatIf(p: Plan, c: Change, before?: Projection, base?: number, runs = 1000): WhatIf {
+  before ??= project(p);
+  base ??= sustainableSpend(p, 0.9, runs);
+  const changed = withChange(p, c);
+  const after = project(changed);
+  const r = Math.max(0, p.retireAge - p.age);
+  const spendAt = (k: number) => sustainableSpend({ ...changed, retireAge: p.retireAge + k }, 0.9, runs);
+  const canSpendAfter = spendAt(0);
+  let retireLater: number | null = null;
+  let prev = canSpendAfter;
+  if (prev >= base) retireLater = 0;
+  for (let k = 1; retireLater === null && k <= 10 && p.retireAge + k < p.endAge; k++) {
+    const now = spendAt(k);
+    if (now >= base) retireLater = k - 1 + (now > prev ? (base - prev) / (now - prev) : 1);
+    prev = now;
+  }
+  return {
+    atRetirement: [before.mid[r], after.mid[r]],
+    lasts: [before.lasts, after.lasts],
+    canSpend: [base, canSpendAfter],
+    retireLater,
+  };
 }

@@ -21,6 +21,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "mypy>=2.4.1",
     "ruff>=0.17.4",
 ]
 
@@ -32,7 +33,13 @@ line-length = 120
 select = ["E", "F", "W", "I", "B", "UP"]
 ignore = ["E501"]  # long lines: the formatter wraps code; long strings are fine
 
-[tool.ruff.lint.per-file-ignores]
-# The review loop defines small helpers (show, choice_for) that are only called within
-# the same pass of the loop, so reading the loop's variables is intended.
-"src/split_expenses/split_statements.py" = ["B023"]
+[tool.mypy]
+files = ["src"]
+python_version = "3.12"
+# Most functions have no type hints yet; this still checks what's inside them.
+check_untyped_defs = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["pdfplumber", "pdfplumber.*"]
+ignore_missing_imports = true

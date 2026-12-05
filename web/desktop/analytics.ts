@@ -1,36 +1,20 @@
 // The numbers behind the desktop page. Everything is worked out here, in the browser,
 // from the full list of transactions that split-insights sends; nothing is precomputed.
 
-export type Kind = "shared" | "personal";
-
-export interface Txn {
-  id: string;
-  date: string; // YYYY-MM-DD
-  cents: number; // positive = spent (or income received); negative = a return
-  vendor: string; // as the bank wrote it
-  auto: string; // the cleaned-up name, before any rename
-  merchant: string; // what to call it: your rename, or the cleaned-up name
-  original?: { category: string; kind: Kind }; // how the statement had it, when you've refiled it here
-  category: string;
-  kind: Kind;
-  person: string;
-  source: string;
-  added?: boolean; // typed in on this page, not from a statement
-  share?: number; // a shared one at its own split: the share of whoever paid (whoever's statement it is), in percent
-  series?: string; // typed in with "Repeat every month": the others added with it share this
-}
-
-export interface Data {
-  transactions: Txn[];
-  sources: { dir: string; person: string; rows: number; kept: number; skipped: number; updated: string }[];
-  /** Summaries already made for the phone app: archived by `finish`, or exported from this page. Newest first. */
-  sent: { person: string; name: string; start: string; end: string; from: string }[];
-  categories: string[];
-  income: string;
-  me: string;
-  /** Monthly budgets for the household, in cents, by category. */
-  budgets?: Record<string, number>;
-}
+import {
+  ASSET_CLASSES,
+  type Kind,
+  type Txn,
+  type Group,
+  type Account,
+  type Balance,
+  type FoundKind,
+  type FoundBalance,
+  type Worth,
+  type AssetClass,
+  type Fund,
+  type Holdings,
+} from "./types";
 
 export interface Filters {
   from: string; // YYYY-MM, inclusive
@@ -543,41 +527,164 @@ export function yearInReview(txns: Txn[], year: string, income: string): YearRev
 // Net worth: accounts and their balances over time
 // ---------------------------------------------------------------------------
 
-export type Group = "cash" | "invested" | "retirement" | "property" | "debt";
 export const ASSET_GROUPS: Group[] = ["cash", "invested", "retirement", "property"];
 
-export interface Account {
-  id: string;
+// ---------------------------------------------------------------------------
+// Holdings: what the investment and retirement accounts are in
+// ---------------------------------------------------------------------------
+
+/** Cents in each class, plus what's in accounts with no holdings entered. */
+export type Mix = Record<AssetClass | "unknown", number>;
+const emptyMix = (): Mix => ({ us: 0, intl: 0, bonds: 0, cash: 0, unknown: 0 });
+
+/** Accounts whose money is invested: investment and retirement, still open. */
+export function investable(worth: Worth): Account[] {
+  return worth.accounts.filter((a) => !a.closed && ["invested", "retirement"].includes(worth.types[a.type]?.group));
+}
+
+/**
+ * Each investable account's latest balance split by asset class. The dollars typed in for its
+ * funds give the proportions, which are applied to the latest balance, so the mix stays right
+ * as balances come in from statements. An account with nothing entered counts as "unknown".
+ */
+export function allocation(worth: Worth, owner: string | null = null) {
+  const h = worth.holdings ?? { funds: [], accounts: {}, target: null };
+  const funds = new Map(h.funds.map((f) => [f.id, f]));
+  const accounts = investable(worth)
+    .filter((a) => !owner || a.owner === owner)
+    .map((a) => {
+      const last = pointsFor(a, worth).at(-1);
+      const balance = Math.max(0, last?.cents ?? 0);
+      const held = holdingsOf(a, worth, h, funds);
+      const mix = emptyMix();
+      if (held && held.cents > 0) {
+        for (const l of held.lines) {
+          const share = (balance * l.cents) / held.cents;
+          if (l.fund) for (const c of ASSET_CLASSES) mix[c] += (share * l.fund[c]) / 100;
+          else mix.unknown += share;
+        }
+      } else mix.unknown = balance;
+      return { account: a, balance, balanceDate: last?.date ?? null, held, mix };
+    });
+  return { accounts, total: sumMixes(accounts.map((a) => a.mix)) };
+}
+
+export interface HeldLine {
+  /** The fund it is, or null for a download line that matches no fund yet. */
+  fund: Fund | null;
   name: string;
-  owner: string; // a person, or "joint"
-  type: string;
-  match: string | null; // last four digits, to pick up statement balances
-  closed: boolean;
-}
-export interface Balance {
-  account: string;
-  date: string;
+  symbol: string | null;
   cents: number;
 }
-export type FoundKind = "bank" | "card" | "investment";
-export interface FoundBalance {
-  ref: string;
-  kind: FoundKind;
+export interface Held {
+  source: "typed" | "download";
   date: string;
+  /** The download it came from. */
+  file?: string;
   cents: number;
-  person: string;
-  file: string;
+  lines: HeldLine[];
 }
-export interface Worth {
-  accounts: Account[];
-  balances: Balance[]; // typed in
-  found: FoundBalance[]; // read from statements and downloads
-  problems: { file: string; person: string; reason: string }[]; // downloads that couldn't be matched to an account
-  types: Record<string, { group: Group; debt: boolean }>;
-  people: string[];
-  me: string;
-  /** The numbers typed into the projection, as typed. */
-  projection?: Record<string, string>;
+
+/** A download line's fund: by ticker, or else by the same name. */
+export function matchFund(line: { symbol: string | null; name: string }, funds: Fund[]): Fund | null {
+  const sym = line.symbol?.toUpperCase();
+  return (
+    (sym && funds.find((f) => f.ticker?.toUpperCase() === sym)) ||
+    funds.find((f) => f.name.trim().toLowerCase() === line.name.trim().toLowerCase()) ||
+    null
+  );
+}
+
+/**
+ * What an account holds: the latest holdings download for it (matched by its last four digits,
+ * like its balances), unless what's typed in is as new or newer.
+ */
+export function holdingsOf(
+  a: Account,
+  worth: Worth,
+  h: Holdings,
+  funds = new Map(h.funds.map((f) => [f.id, f])),
+): Held | null {
+  const typed = h.accounts[a.id];
+  const download = a.match
+    ? worth.found
+        .filter((f) => f.ref === a.match && f.lines?.length && (a.owner === "joint" || f.person === a.owner))
+        .sort((x, y) => x.date.localeCompare(y.date))
+        .at(-1)
+    : undefined;
+  if (download && (!typed || download.date > typed.date)) {
+    const lines = download.lines!.map((l) => ({ ...l, fund: matchFund(l, h.funds) }));
+    return { source: "download", date: download.date, file: download.file, cents: download.cents, lines };
+  }
+  if (!typed) return null;
+  const lines = typed.lines.map((l) => {
+    const f = funds.get(l.fund) ?? null;
+    return { fund: f, name: f?.name ?? "?", symbol: f?.ticker ?? null, cents: l.cents };
+  });
+  return { source: "typed", date: typed.date, cents: lines.reduce((n, l) => n + l.cents, 0), lines };
+}
+
+export const mixTotal = (m: Mix) => m.us + m.intl + m.bonds + m.cash + m.unknown;
+
+export function sumMixes(mixes: Mix[]): Mix {
+  const total = emptyMix();
+  for (const m of mixes) for (const k of Object.keys(total) as (keyof Mix)[]) total[k] += m[k];
+  return total;
+}
+
+/** The share of a mix in stocks. Money with nothing entered counts as stocks, as it did before holdings. */
+export const inStocks = (m: Mix) => (mixTotal(m) > 0 ? (m.us + m.intl + m.unknown) / mixTotal(m) : 1);
+
+/** The three things a target sets: US stocks, international stocks, and bonds with cash. */
+export type Bucket = "us" | "intl" | "safe";
+export const BUCKETS: Bucket[] = ["us", "intl", "safe"];
+
+/**
+ * How far the known part of a mix is from the target, and what new money would close the gap
+ * without selling anything: enough that every bucket reaches its share, put into the ones
+ * that are short. `newMoney` is null when a bucket the target sets to 0% has money in it,
+ * since only selling can fix that.
+ */
+export function towardTarget(m: Mix, target: { stocks: number; intl: number }) {
+  const known = m.us + m.intl + m.bonds + m.cash;
+  const have: Record<Bucket, number> = { us: m.us, intl: m.intl, safe: m.bonds + m.cash };
+  const s = target.stocks / 100;
+  const i = target.intl / 100;
+  const want: Record<Bucket, number> = { us: s * (1 - i), intl: s * i, safe: 1 - s };
+  const share = (b: Bucket) => (known > 0 ? have[b] / known : 0);
+  const off = Object.fromEntries(BUCKETS.map((b) => [b, want[b] * known - have[b]])) as Record<Bucket, number>;
+  let newMoney: { total: number; by: Record<Bucket, number> } | null = null;
+  if (known > 0 && BUCKETS.every((b) => want[b] > 0 || have[b] < 0.5)) {
+    const n = Math.max(known, ...BUCKETS.filter((b) => want[b] > 0).map((b) => have[b] / want[b]));
+    const by = Object.fromEntries(BUCKETS.map((b) => [b, Math.max(0, want[b] * n - have[b])])) as Record<
+      Bucket,
+      number
+    >;
+    newMoney = { total: n - known, by };
+  }
+  return {
+    known,
+    share: Object.fromEntries(BUCKETS.map((b) => [b, share(b)])) as Record<Bucket, number>,
+    want,
+    off,
+    newMoney,
+  };
+}
+
+/** Funds already held that are mostly in a bucket (80% or more), most held first. */
+export function fundsFor(bucket: Bucket, held: (Held | null)[]): Fund[] {
+  const cents = new Map<string, { fund: Fund; cents: number }>();
+  for (const hd of held)
+    for (const l of hd?.lines ?? []) {
+      if (!l.fund) continue;
+      const seen = cents.get(l.fund.id);
+      cents.set(l.fund.id, { fund: l.fund, cents: (seen?.cents ?? 0) + l.cents });
+    }
+  const part = (f: Fund) => (bucket === "safe" ? f.bonds + f.cash : f[bucket]);
+  return [...cents.values()]
+    .filter((x) => part(x.fund) >= 80)
+    .sort((a, b) => b.cents - a.cents)
+    .map((x) => x.fund);
 }
 export interface Point extends Balance {
   from: "typed" | "statement";
@@ -676,17 +783,48 @@ export function unlinked(worth: Worth) {
   return [...groups.values()];
 }
 
-/** Income, spending and the share of income kept, over the given months (household-wide: both of you). */
+/**
+ * Income, spending and the share of income kept, over the given months, for whoever's income
+ * is in the files. Their spending is their own plus their part of what's shared (the payer's
+ * share, or half); someone whose income isn't here is left out, since what they keep can't
+ * be told. `months` is how many of the months had any of it.
+ */
 export function savingsRate(txns: Txn[], months: string[], income: string) {
   const inRange = new Set(months);
+  const rows = txns.filter((t) => inRange.has(monthOf(t.date)));
+  const earners = new Set(rows.filter((t) => t.category === income).map((t) => t.person));
+  const seen = new Set<string>();
   let earned = 0;
   let spent = 0;
-  for (const t of txns) {
-    if (!inRange.has(monthOf(t.date))) continue;
+  for (const t of rows) {
+    const payer = earners.has(t.person);
     if (t.category === income) earned += t.cents;
-    else spent += t.cents;
+    else if (t.kind === "personal") spent += payer ? t.cents : 0;
+    else {
+      const share = (t.share ?? 50) / 100;
+      const other = [...earners].some((p) => p !== t.person);
+      spent += t.cents * ((payer ? share : 0) + (other ? 1 - share : 0));
+    }
+    if (payer || (t.kind === "shared" && earners.size)) seen.add(monthOf(t.date));
   }
-  return { earned, spent, kept: earned - spent, rate: earned > 0 ? (earned - spent) / earned : null };
+  spent = Math.round(spent);
+  return {
+    earned,
+    spent,
+    kept: earned - spent,
+    rate: earned > 0 ? (earned - spent) / earned : null,
+    months: seen.size,
+    leftOut: [...new Set(rows.map((t) => t.person))].filter((p) => !earners.has(p)),
+  };
+}
+
+/** The 12 months to count saving over: up to the last full month, or the last month with data if that's earlier. */
+export function lastTwelve(txns: Txn[], today: string): string[] {
+  const done = shiftMonth(monthOf(today), -1);
+  const newest = txns.find((t) => t.date <= today);
+  if (!newest) return [];
+  const end = monthOf(newest.date) < done ? monthOf(newest.date) : done;
+  return monthRange(shiftMonth(end, -11), end);
 }
 
 export interface BudgetRow {
@@ -772,5 +910,110 @@ export function latestNetWorth(worth: Worth): NetWorthNote | null {
     cents: last.net,
     previous_month: before?.month ?? null,
     previous_cents: before?.net ?? null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// What things cost: the same places now against a year before
+// ---------------------------------------------------------------------------
+
+/** Visits at least this many times in each stretch to count. */
+const PRICE_MIN_VISITS = 2;
+/** Beyond these, a change is more likely what you buy there than its prices: shown, not counted. */
+const PRICE_MAX_UP = 2;
+const PRICE_MAX_DOWN = 0.5;
+
+export interface PriceChange {
+  merchant: string;
+  category: string;
+  /** The usual (median) amount per visit, then and now. */
+  before: number;
+  after: number;
+  visits: [number, number];
+  /** after / before − 1. */
+  change: number;
+  /** What was spent there in the earlier stretch: how much it counts towards the rest. */
+  weight: number;
+  /** Changed too much to be prices: left out of the totals. */
+  outlier: boolean;
+}
+
+/** Each change weighted by what was spent there before: what the old basket costs now. */
+const weighted = (rows: PriceChange[]) => {
+  const w = rows.reduce((n, r) => n + r.weight, 0);
+  return w > 0 ? rows.reduce((n, r) => n + r.weight * r.change, 0) / w : null;
+};
+
+/**
+ * How much more (or less) the places you go regularly take per visit: the latest three months
+ * against the same three a year before (or, with less than that, the first three months there
+ * are, if they start at least six months earlier). It's per visit, so it mixes prices with what you
+ * buy, which is why only places with a few visits each time count, and big jumps are left out.
+ */
+export function priceChanges(txns: Txn[], income: string, months = 3) {
+  const spend = txns.filter((t) => isSpending(t, income) && t.cents > 0);
+  if (!spend.length) return null;
+  const last = monthOf(spend[0].date);
+  const first = monthOf(spend[spend.length - 1].date);
+  const recent = [shiftMonth(last, -(months - 1)), last] as const;
+  let earlier: [string, string] = [shiftMonth(recent[0], -12), shiftMonth(last, -12)];
+  if (earlier[0] < first) {
+    earlier = [first, shiftMonth(first, months - 1)];
+    if (monthRange(earlier[0], recent[0]).length - 1 < 6) return null;
+  }
+  const gap = monthRange(earlier[0], recent[0]).length - 1;
+  const inside = (t: Txn, [a, b]: readonly [string, string]) => monthOf(t.date) >= a && monthOf(t.date) <= b;
+
+  const by = new Map<string, { category: string; then: number[]; now: number[] }>();
+  for (const t of spend) {
+    const when = inside(t, earlier) ? "then" : inside(t, recent) ? "now" : null;
+    if (!when) continue;
+    const m = by.get(t.merchant) ?? { category: t.category, then: [], now: [] };
+    m[when].push(t.cents);
+    if (when === "now") m.category = t.category; // as it's filed lately
+    by.set(t.merchant, m);
+  }
+  const merchants: PriceChange[] = [];
+  for (const [merchant, m] of by) {
+    if (m.then.length < PRICE_MIN_VISITS || m.now.length < PRICE_MIN_VISITS) continue;
+    const before = median(m.then);
+    const after = median(m.now);
+    const ratio = after / before;
+    merchants.push({
+      merchant,
+      category: m.category,
+      before,
+      after,
+      visits: [m.then.length, m.now.length],
+      change: ratio - 1,
+      weight: m.then.reduce((a, b) => a + b, 0),
+      outlier: ratio > PRICE_MAX_UP || ratio < PRICE_MAX_DOWN,
+    });
+  }
+  merchants.sort((a, b) => b.change - a.change);
+  const counted = merchants.filter((m) => !m.outlier);
+  const cats = new Map<string, PriceChange[]>();
+  for (const m of counted) cats.set(m.category, [...(cats.get(m.category) ?? []), m]);
+  const categories = [...cats]
+    .map(([category, rows]) => ({
+      category,
+      change: weighted(rows)!,
+      merchants: rows.length,
+      weight: rows.reduce((n, r) => n + r.weight, 0),
+    }))
+    .sort((a, b) => b.weight - a.weight);
+  const recentSpend = spend.filter((t) => inside(t, recent)).reduce((n, t) => n + t.cents, 0);
+  const countedNow = new Set(counted.map((m) => m.merchant));
+  const covered = spend.filter((t) => inside(t, recent) && countedNow.has(t.merchant)).reduce((n, t) => n + t.cents, 0);
+  return {
+    recent,
+    earlier,
+    /** Months from the start of one stretch to the start of the other. */
+    gap,
+    overall: weighted(counted),
+    categories,
+    merchants,
+    /** The share of the latest stretch's spending at places that count. */
+    covered: recentSpend > 0 ? covered / recentSpend : 0,
   };
 }

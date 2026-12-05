@@ -111,7 +111,7 @@ def parse_csv(path, sign="auto"):
 
     found = []  # (date, signed amount, vendor) with signed: negative = money out
     two_columns = amount_i is None
-    raw_signs = Counter()
+    raw_signs: Counter[str] = Counter()
     for row in rows[start + 1 :]:
         date = parse_date(cell(row, date_i))
         vendor = clean_vendor(cell(row, desc_i))
@@ -139,7 +139,7 @@ def parse_csv(path, sign="auto"):
         if sign == "positive-out":
             found = [(d, -a, v) for d, a, v in found]
 
-    seen = Counter()
+    seen: Counter[tuple] = Counter()
     txns = []
     for date, amount, vendor in found:
         direction = "out" if amount < 0 else "in"
@@ -177,7 +177,7 @@ def parse_ofx(path):
     # Each account's statement, so transaction ids from two accounts can't collide.
     statements = re.split(r"<ACCTID>", text, flags=re.I)
     for part in statements[1:] if len(statements) > 1 else statements:
-        account = re.match(r"\s*([^<\r\n]*)", part).group(1).strip() if len(statements) > 1 else ""
+        account = re.split(r"[<\r\n]", part.lstrip(), maxsplit=1)[0].strip() if len(statements) > 1 else ""
         blocks = re.findall(r"<STMTTRN>(.*?)</STMTTRN>", part, re.I | re.S)
         if not blocks:  # some files never close the tag
             blocks = re.split(r"<STMTTRN>", part, flags=re.I)[1:]

@@ -143,7 +143,7 @@ Do this right after the first deploy.
 1. One of you opens the app, creates an account, enters a name and taps **Start ledger**.
 2. The app shows an invite code. Send it to your partner.
 3. Your partner creates an account, enters their name, and joins with the code.
-4. If someone already owes the other, open **More > Set starting balance**.
+4. If someone already owes the other, open **More > Set starting balance**. Its "Starts on" day is where it hands over: it's what was owed before that day, so shared expenses from statements before it are left out of imports. I use it when moving over from Splitwise: I pick a day, work out what Splitwise said we owed before it (its spreadsheet export has a column per person), and enter that. The desktop page, when it's connected, leaves those older shared expenses out by itself (personal spending still goes), and the phone drops shared months from before it when importing a file. If the day falls mid-month, the phone can't split that month (a file only has monthly totals), so it won't import that file's shared part; the 1st of a month avoids that.
 
 A household holds two people, and you can't add a third.
 
@@ -173,7 +173,7 @@ Sign in with email and password the first time, then add a passkey when the app 
   - A **coverage strip** shows which days of the month your uploads cover. A month that's only partly uploaded says so and hides comparisons, and a month with nothing uploaded for someone is marked incomplete rather than shown as overspending.
   - **By category** lists the month's categories, with the change against the average of earlier months that have data. Tap one for its 12-month trend and what's in it: shared expenses by name, statement uploads as a monthly total only. **See these entries in the Ledger** opens the Ledger showing just those shared expenses, with a "From Spending" line and **Show all** to go back. An imported statement shows there in full, though Spending only counts its part in that category. **Move money to another category** fixes a month after the fact, e.g. $700 of a Costco run from groceries to household. It changes one upload or one imported shared statement, so totals and the balance stay the same; for a shared one the amount is the full shared amount and it changes for both of you. Undo right after, or move it back later. (Hand-added expenses: edit their category instead.)
   - **Last 6 months** charts net cash flow (or shared spending); tap a month to jump to it. "Show numbers" under each chart has the same numbers as a table.
-  - **Statement uploads** lists every upload, and you can delete a wrong one. A shared entry added by the same import stays in the ledger; void it there.
+  - **Statement uploads** lists every upload, and you can delete a wrong one. That also voids the shared expenses it added to the ledger (including any at their own split), so the balance drops them too; they stay visible crossed out and can be restored. One I've edited since is left alone.
   - Payments between you, starting balances and voided entries never count as spending. Shared expenses added without a category show as "No category".
   - **Trends** (its own tab at the top): the last 6 months (6M), the last year (1Y), or this year so far (YTD), for You, Sam, Shared or Both. The range sits on the same row as whose spending.
     - The total for the period: money in, spent and net (or shared spending).

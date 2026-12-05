@@ -556,7 +556,8 @@ describe("Split API", () => {
       assert.match(more.data.error, /at most 24 months/);
       // Leave the household as the later tests expect it.
       assert.equal((await alice.post(`/api/statements/${two.data.batchId}/delete`)).status, 200);
-      assert.equal((await alice.post(`/api/entries/${two.data.entryId}/void`)).status, 200);
+      const gone = (await alice.get("/api/household")).data.entries.find((e) => e.id === two.data.entryId);
+      assert.ok(gone.voided_at, "deleting the upload voided its shared entry");
     });
 
     test("all or nothing: a bad personal part leaves no shared entry behind", async () => {
@@ -770,7 +771,7 @@ describe("Split API", () => {
       entryId = r2.data.id;
     });
 
-    test("deleting an upload removes its totals; the shared entry stays", async () => {
+    test("deleting an upload removes its totals; a shared entry edited since stays", async () => {
       assert.equal((await bob.post(`/api/statements/${batchId}/delete`)).status, 200);
       const sp = await spending();
       assert.ok(!sp.batches.some((b) => b.id === batchId));
@@ -876,6 +877,10 @@ describe("Split API", () => {
       assert.equal(res.data.me, aliceId);
       assert.deepEqual(res.data.members.map((m) => m.user_id).sort(), [aliceId, bobId].sort());
       assert.ok(Array.isArray(res.data.uploads));
+      const opening = (await alice.get("/api/household")).data.entries.find(
+        (e) => e.kind === "opening" && !e.voided_at,
+      );
+      assert.equal(res.data.balance_starts, opening ? opening.entry_date : null, "when the starting balance starts");
     });
 
     test("import a summary, then take it back out to send a corrected one", async () => {
@@ -927,6 +932,26 @@ describe("Split API", () => {
       assert.equal((await desk("POST", `/api/desktop/uploads/${batchId}/remove`)).status, 200);
       const after = (await alice.get("/api/household")).data.entries;
       for (const id of [entryId, ...splitIds]) assert.ok(after.find((e) => e.id === id).voided_at, id);
+    });
+
+    test("deleting it from the phone's Spending tab takes the shared expense and splits too", async () => {
+      const res = await desk("POST", "/api/desktop/import", {
+        ...upload("Deleted on the phone"),
+        splits: [
+          {
+            payer_id: aliceId,
+            payer_share_pct: 70,
+            total_cents: 5000,
+            months: { [summary.start.slice(0, 7)]: { dining: 5000 } },
+          },
+        ],
+      });
+      assert.equal(res.status, 201);
+      const { batchId, entryId, splitIds } = res.data;
+      assert.equal((await bob.post(`/api/statements/${batchId}/delete`)).status, 200);
+      const after = (await alice.get("/api/household")).data.entries;
+      for (const id of [entryId, ...splitIds]) assert.ok(after.find((e) => e.id === id).voided_at, id);
+      assert.ok(!(await alice.get("/api/spending")).data.batches.some((b) => b.id === batchId));
     });
 
     test("an upload of only splits works, lists once, and comes out whole", async () => {

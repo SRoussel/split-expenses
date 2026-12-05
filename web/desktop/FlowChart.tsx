@@ -3,7 +3,7 @@
 // for the numbers; click a category to look at just that one.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Txn } from "./analytics";
+import type { Txn } from "./types";
 import { categoryLabel, money, moneyRound, percent } from "./format";
 
 const TOP_CATEGORIES = 9; // the rest fold into "Everything else"

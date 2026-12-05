@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from split_expenses.balances import (
     balance_from_ofx,
@@ -29,6 +30,18 @@ OFX_BANK = "<OFX><BANKACCTFROM><ACCTID>000123456789</BANKACCTFROM><LEDGERBAL><BA
 OFX_CARD = (
     "<OFX><CCACCTFROM><ACCTID>4111222233334444</CCACCTFROM><LEDGERBAL><BALAMT>-321.00<DTASOF>20260215</LEDGERBAL></OFX>"
 )
+
+
+class MoneyTest(unittest.TestCase):
+    def test_to_cents(self):
+        from split_expenses.money import to_cents
+
+        self.assertEqual(to_cents("$1,234.56"), 123456)
+        self.assertEqual(to_cents("-4.75"), -475)
+        self.assertEqual(to_cents("(12.00)"), -1200)
+        self.assertEqual(to_cents(" 0.1 "), 10)
+        for bad in ("", "abc", "nan", "Infinity"):
+            self.assertIsNone(to_cents(bad), bad)
 
 
 class StatementBalanceTest(unittest.TestCase):
@@ -119,16 +132,50 @@ class CsvBalanceTest(unittest.TestCase):
         self.assertEqual(
             sorted(balances_from_csv(HOLDINGS, "Portfolio_Positions.csv", "2026-11-09"), key=lambda b: b["ref"]),
             [
-                {"ref": "5566", "kind": "investment", "date": "2026-11-08", "cents": 200000},
-                {"ref": "7788", "kind": "investment", "date": "2026-11-08", "cents": 1250050},
+                {
+                    "ref": "5566",
+                    "kind": "investment",
+                    "date": "2026-11-08",
+                    "cents": 200000,
+                    "lines": [{"symbol": "FXAIX", "name": "Fidelity 500 Index", "cents": 200000}],
+                },
+                {
+                    "ref": "7788",
+                    "kind": "investment",
+                    "date": "2026-11-08",
+                    "cents": 1250050,
+                    "lines": [
+                        {"symbol": "VTSAX", "name": "Vanguard Total Stock Market Index", "cents": 1200000},
+                        {"symbol": "SPAXX", "name": "Money Market", "cents": 50050},
+                    ],
+                },
             ],
             "a fund named Total isn't the total row; the date comes from 'Date downloaded'",
+        )
+
+    def test_holdings_lines_only_when_they_add_up(self):
+        odd = ONE_ACCOUNT.replace('Total,,,,"4,000.00"', 'Total,,,,"4,100.00"')
+        self.assertNotIn("lines", balances_from_csv(odd, "ira-9012.csv", "2026-11-09")[0])
+        values_only = "Market Value\n100.00\n"
+        self.assertEqual(
+            balances_from_csv(values_only, "ira-9012.csv", "2026-11-09")[0]["cents"], 10000, "no names: just the total"
         )
 
     def test_holdings_total_row_and_file_name(self):
         self.assertEqual(
             balances_from_csv(ONE_ACCOUNT, "ira-9012.csv", "2026-11-09"),
-            [{"ref": "9012", "kind": "investment", "date": "2026-11-09", "cents": 400000}],
+            [
+                {
+                    "ref": "9012",
+                    "kind": "investment",
+                    "date": "2026-11-09",
+                    "cents": 400000,
+                    "lines": [
+                        {"symbol": "VTI", "name": "Total Stock Market ETF", "cents": 250000},
+                        {"symbol": "BND", "name": "Total Bond Market ETF", "cents": 150000},
+                    ],
+                }
+            ],
             "the Total row is used, not added on top; no date in the file means the day it was saved",
         )
         self.assertIn("last four digits", balances_from_csv(ONE_ACCOUNT, "positions.csv", "2026-11-09"))
@@ -153,6 +200,17 @@ class CsvBalanceTest(unittest.TestCase):
             self.assertEqual(
                 statement_balances(root, "me", cache), (found, problems), "the cache gives the same answer"
             )
+
+    def test_failed_reads_are_not_cached(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "statements").mkdir()
+            (root / "statements" / "checking-3344.csv").write_text(CHECKING_CSV)
+            cache = root / "desktop-data" / "statement-balances.json"
+            with mock.patch("split_expenses.balances.read_balances", side_effect=ImportError("no pdfplumber")):
+                self.assertEqual(statement_balances(root, "me", cache), ([], []))
+            found, _ = statement_balances(root, "me", cache)
+            self.assertTrue(found, "read again once the reader works, not the empty answer from before")
 
 
 class AccountsTest(unittest.TestCase):

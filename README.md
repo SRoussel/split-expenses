@@ -76,8 +76,8 @@ It opens at http://127.0.0.1:8765. To run it as an app in its own window instead
 ## A typical month
 
 1. Download the month's statements into `statements/`: PDFs, or the bank's CSV or OFX download.
-2. Run `uv run split-statements statements` and go through what's new. It remembers merchants, so after the first month it's mostly pressing Enter.
-3. Run `uv run split-ledger finish` (add `--person sam` if you're doing Sam's statements on the same computer). It writes the summary, moves the batch into `archive/`, and prints the path of the file to import.
+2. Run `uv run split-statements statements` and go through what's new, or do it on the desktop page under **Go through statements**. It remembers merchants, so after the first month it's mostly pressing Enter.
+3. Run `uv run split-ledger finish` (add `--person sam` if you're doing Sam's statements on the same computer), or use **Finish this batch** on the desktop page. It writes the summary, moves the batch into `archive/`, and prints the path of the file to import.
 4. Get that file to your phone (AirDrop works) and import it in the app under **More > Import statement summary**, saying whose statement it is.
 5. Add anything else by hand in the app as it happens, and settle up whenever.
 
@@ -90,12 +90,12 @@ CI only runs the checks below and compiles the desktop app. It never deploys and
 ## Tests
 
     uv run python -m unittest discover -s tests -v    # the scripts
-    cd web && npm test                                 # the app's ledger and spending math, and the desktop page's analytics
+    cd web && npm test                                 # the app's ledger and spending math, and the desktop page's analytics and views
     cd web && npm run test:api                         # the backend, against a throwaway database
 
-And the linters and formatting checks, which CI also runs:
+And the linters, type check and formatting checks, which CI also runs:
 
-    uv run ruff check && uv run ruff format --check
+    uv run ruff check && uv run ruff format --check && uv run mypy
     cd web && npm run lint && npm run format:check
 
 ## Layout

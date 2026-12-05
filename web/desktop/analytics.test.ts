@@ -18,17 +18,21 @@ import {
   balanceAt,
   pointsFor,
   savingsRate,
+  lastTwelve,
   unlinked,
   worthByMonth,
   latestNetWorth,
+  allocation,
+  fundsFor,
+  priceChanges,
+  towardTarget,
   worthMonths,
   withoutHome,
-  type Worth,
   findRecurring,
   totals,
   type Filters,
-  type Txn,
 } from "./analytics.ts";
+import type { Txn, Worth } from "./types.ts";
 
 let n = 0;
 const txn = (
@@ -385,20 +389,35 @@ test("net worth: statements fill in an account's history, typed balances win, de
   );
 });
 
-test("savings rate: the share of income not spent", () => {
+test("savings rate: the share of income not spent, with your part of what's shared", () => {
   const rows = [
     txn("2026-01-15", 500_000, "Payroll", "income"),
     txn("2026-01-20", 300_000, "Rent", "housing", "shared"),
     txn("2026-01-21", 50_000, "Cafe", "dining"),
+    txn("2026-01-22", 100_000, "Groceries", "groceries", "shared", "jordan"),
+    txn("2026-01-23", 40_000, "Shoes", "shopping", "personal", "jordan"),
     txn("2026-02-15", 500_000, "Payroll", "income"),
   ];
   assert.deepEqual(savingsRate(rows, ["2026-01"], "income"), {
     earned: 500_000,
-    spent: 350_000,
-    kept: 150_000,
-    rate: 0.3,
+    spent: 250_000, // half the rent, the cafe, half of Jordan's groceries; not Jordan's shoes
+    kept: 250_000,
+    rate: 0.5,
+    months: 1,
+    leftOut: ["jordan"],
   });
+  const both = [...rows, txn("2026-01-15", 400_000, "Payroll", "income", "personal", "jordan")];
+  assert.equal(savingsRate(both, ["2026-01"], "income").spent, 490_000, "both incomes: all of it");
+  const split = [{ ...rows[1], share: 70 }, rows[0]];
+  assert.equal(savingsRate(split, ["2026-01"], "income").spent, 210_000, "a shared one at its own split");
   assert.equal(savingsRate(rows, ["2025-12"], "income").rate, null, "no income, no rate");
+});
+
+test("the saving year ends at the last full month, past anything dated ahead", () => {
+  const rows = [txn("2026-12-01", 1, "Rent", "housing"), txn("2026-11-02", 1, "X", "dining")];
+  assert.deepEqual(lastTwelve(rows, "2026-11-18").slice(-1), ["2026-10"]);
+  assert.equal(lastTwelve(rows, "2026-11-18").length, 12);
+  assert.deepEqual(lastTwelve([txn("2026-03-05", 1, "X", "dining")], "2026-11-18").slice(-1), ["2026-03"]);
 });
 
 test("net worth without the home leaves out the house and its mortgage together, not other loans", () => {
@@ -453,4 +472,206 @@ test("budgets: this month against the budget, the year's average, and months ove
   );
   assert.equal(suggestBudget(53334), 54000);
   assert.equal(suggestBudget(0), 0);
+});
+
+test("holdings: dollars per fund give each account's mix, applied to its latest balance", () => {
+  const worth: Worth = {
+    me: "me",
+    people: ["me", "jordan"],
+    types: {
+      checking: { group: "cash", debt: false },
+      investment: { group: "invested", debt: false },
+      retirement: { group: "retirement", debt: false },
+    },
+    accounts: [
+      { id: "chk", name: "Checking", owner: "me", type: "checking", match: null, closed: false },
+      { id: "ira", name: "IRA", owner: "me", type: "retirement", match: null, closed: false },
+      { id: "brk", name: "Brokerage", owner: "jordan", type: "investment", match: null, closed: false },
+      { id: "old", name: "Old 401k", owner: "me", type: "retirement", match: null, closed: true },
+    ],
+    problems: [],
+    found: [],
+    balances: [
+      { account: "chk", date: "2026-10-31", cents: 1_000_000 },
+      { account: "ira", date: "2026-09-30", cents: 50_000_00 },
+      { account: "ira", date: "2026-10-31", cents: 100_000_00 }, // doubled since the holdings were typed
+      { account: "brk", date: "2026-10-31", cents: 20_000_00 },
+      { account: "old", date: "2026-10-31", cents: 1 },
+    ],
+    holdings: {
+      funds: [
+        { id: "td", name: "Target 2055", ticker: null, us: 54, intl: 36, bonds: 9, cash: 1, updated: "2026-09-30" },
+        { id: "bnd", name: "Bonds", ticker: "BND", us: 0, intl: 0, bonds: 100, cash: 0, updated: "2026-09-30" },
+      ],
+      accounts: {
+        ira: {
+          date: "2026-09-30",
+          lines: [
+            { fund: "td", cents: 40_000_00 },
+            { fund: "bnd", cents: 10_000_00 },
+          ],
+        },
+      },
+      target: { stocks: 80, intl: 30 },
+    },
+  };
+  const { accounts, total } = allocation(worth);
+  assert.deepEqual(
+    accounts.map((a) => a.account.id),
+    ["ira", "brk"],
+    "investment and retirement accounts, open ones",
+  );
+  const ira = accounts[0].mix;
+  // 80% target-date and 20% bonds, of $100,000.
+  assert.deepEqual(Object.fromEntries(Object.entries(ira).map(([k, v]) => [k, Math.round(v)])), {
+    us: 43_200_00,
+    intl: 28_800_00,
+    bonds: 27_200_00,
+    cash: 800_00,
+    unknown: 0,
+  });
+  assert.equal(total.unknown, 20_000_00, "the brokerage has nothing entered");
+  assert.equal(allocation(worth, "jordan").accounts.length, 1);
+
+  // Known: $100,000 at 43.2 / 28.8 / 28 against 80% stocks, 30% of them international (56 / 24 / 20).
+  const t = towardTarget(total, worth.holdings!.target!);
+  assert.equal(t.known, 100_000_00);
+  assert.equal(Math.round(t.share.safe * 1000), 280);
+  assert.equal(Math.round(t.off.us), 12_800_00, "US stocks are short");
+  assert.equal(Math.round(t.off.safe), -8_000_00, "bonds and cash are over");
+  // Without selling: bonds and cash are 28% but should be 20%, so the total has to reach $140,000.
+  assert.equal(Math.round(t.newMoney!.total), 40_000_00);
+  assert.equal(Math.round(t.newMoney!.by.us), 35_200_00);
+  assert.equal(Math.round(t.newMoney!.by.intl), 4_800_00);
+  assert.equal(Math.round(t.newMoney!.by.safe), 0);
+  assert.equal(towardTarget(total, { stocks: 100, intl: 30 }).newMoney, null, "0% bonds needs selling");
+
+  assert.deepEqual(
+    fundsFor(
+      "safe",
+      accounts.map((a) => a.held),
+    ).map((f) => f.id),
+    ["bnd"],
+  );
+  assert.deepEqual(
+    fundsFor(
+      "us",
+      accounts.map((a) => a.held),
+    ),
+    [],
+    "no fund is mostly US stocks",
+  );
+});
+
+test("holdings: a newer download fills an account in, matching its funds by ticker or name", () => {
+  const worth: Worth = {
+    me: "me",
+    people: ["me"],
+    types: { investment: { group: "invested", debt: false } },
+    accounts: [{ id: "brk", name: "Brokerage", owner: "me", type: "investment", match: "7788", closed: false }],
+    problems: [],
+    balances: [],
+    found: [
+      {
+        ref: "7788",
+        kind: "investment",
+        date: "2026-11-08",
+        cents: 10_000_00,
+        person: "me",
+        file: "balances/positions.csv",
+        lines: [
+          { symbol: "VTI", name: "Vanguard Total Stock Market ETF", cents: 6_000_00 },
+          { symbol: null, name: "Total bond", cents: 3_000_00 },
+          { symbol: "SPAXX", name: "Money Market", cents: 1_000_00 },
+        ],
+      },
+      { ref: "7788", kind: "investment", date: "2026-11-08", cents: 5, person: "jordan", file: "x.csv", lines: [] },
+    ],
+    holdings: {
+      funds: [
+        { id: "vti", name: "US stocks", ticker: "VTI", us: 100, intl: 0, bonds: 0, cash: 0, updated: "2026-01-01" },
+        { id: "bnd", name: "Total Bond", ticker: "BND", us: 0, intl: 0, bonds: 100, cash: 0, updated: "2026-01-01" },
+      ],
+      accounts: { brk: { date: "2026-10-01", lines: [{ fund: "vti", cents: 1 }] } },
+      target: null,
+    },
+  };
+  const [a] = allocation(worth).accounts;
+  assert.equal(a.held?.source, "download", "newer than what's typed");
+  assert.deepEqual(
+    a.held!.lines.map((l) => l.fund?.id ?? null),
+    ["vti", "bnd", null],
+    "by ticker, by name, and one with no fund yet",
+  );
+  assert.deepEqual(Object.fromEntries(Object.entries(a.mix).map(([k, v]) => [k, Math.round(v)])), {
+    us: 6_000_00,
+    intl: 0,
+    bonds: 3_000_00,
+    cash: 0,
+    unknown: 1_000_00,
+  });
+  // Typed on the same day or later wins.
+  worth.holdings!.accounts.brk.date = "2026-11-08";
+  assert.equal(allocation(worth).accounts[0].held?.source, "typed");
+});
+
+test("prices: the same places per visit, the latest three months against the same three a year before", () => {
+  const rows: Txn[] = [];
+  const visits = (merchant: string, category: string, month: string, amounts: number[]) =>
+    amounts.forEach((c, i) => rows.push(txn(`${month}-${String(5 + i).padStart(2, "0")}`, c, merchant, category)));
+  // A year before: Aug to Oct 2025. Now: Aug to Oct 2026.
+  visits("Freshway", "groceries", "2025-08", [10000, 10000]);
+  visits("Freshway", "groceries", "2025-09", [10000]);
+  visits("Freshway", "groceries", "2026-09", [11000, 11000]);
+  visits("Freshway", "groceries", "2026-10", [11000]);
+  visits("Cafe", "dining", "2025-10", [500, 500, 500]);
+  visits("Cafe", "dining", "2026-08", [600, 600, 600]);
+  visits("Once", "dining", "2025-09", [900]); // one visit: doesn't count
+  visits("Once", "dining", "2026-09", [900, 900]);
+  visits("Furniture", "household", "2025-08", [5000, 5000]);
+  visits("Furniture", "household", "2026-08", [50000, 50000]); // 10×: what was bought, not prices
+  visits("Salary", "income", "2025-08", [500000, 500000]);
+  visits("Salary", "income", "2026-08", [600000, 600000]);
+  visits("Middle", "dining", "2026-03", [100000]); // between the stretches: ignored
+  rows.sort((a, b) => b.date.localeCompare(a.date));
+
+  const p = priceChanges(rows, "income")!;
+  assert.deepEqual(
+    [p.earlier, p.recent],
+    [
+      ["2025-08", "2025-10"],
+      ["2026-08", "2026-10"],
+    ],
+  );
+  assert.equal(p.gap, 12);
+  assert.deepEqual(
+    p.merchants.map((m) => [m.merchant, Math.round(m.change * 100), m.outlier]),
+    [
+      ["Furniture", 900, true],
+      ["Cafe", 20, false],
+      ["Freshway", 10, false],
+    ],
+  );
+  // Weighted by what was spent before: $300 at Freshway (+10%), $15 at the cafe (+20%).
+  assert.equal(Math.round(p.overall! * 10000), Math.round(((30000 * 0.1 + 1500 * 0.2) / 31500) * 10000));
+  assert.deepEqual(
+    p.categories.map((c) => c.category),
+    ["groceries", "dining"],
+  );
+  assert.ok(p.covered > 0 && p.covered < 1);
+
+  // Less than a year of files: the first three months, when they start far enough back.
+  const year: Txn[] = [];
+  for (const [date, cents] of [
+    ["2026-01-05", 9000],
+    ["2026-02-05", 9000],
+    ["2026-09-05", 9900],
+    ["2026-10-05", 9900],
+  ] as const)
+    year.push(txn(date, cents, "Freshway", "groceries"));
+  year.reverse();
+  const s = priceChanges(year, "income")!;
+  assert.deepEqual([s.earlier, s.recent, s.gap], [["2026-01", "2026-03"], ["2026-08", "2026-10"], 7]);
+  assert.equal(Math.round(s.overall! * 100), 10);
+  assert.equal(priceChanges(year.slice(0, 2).concat(txn("2026-05-05", 1, "x", "dining")), "income"), null, "too close");
 });

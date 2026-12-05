@@ -2,7 +2,8 @@
 // files cover it), the months, categories and merchants, and a few highlights.
 
 import { useMemo, useState } from "react";
-import { change, yearInReview, type Filters, type Txn } from "./analytics";
+import { change, yearInReview, type Filters } from "./analytics";
+import { type Txn } from "./types";
 import Lede, { Fig } from "./Lede";
 import { categoryLabel, dayLabel, monthName, moneyRound, percent, rangeLabel } from "./format";
 

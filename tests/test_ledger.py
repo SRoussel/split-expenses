@@ -287,6 +287,19 @@ class SummaryTests(unittest.TestCase):
         self.assertNotIn("personal", got)
         self.assertEqual(got["shared"]["total_cents"], 134955)
 
+    def test_refuses_a_month_of_negative_income(self):
+        # The web app checks income month by month, so a refund of income in one month
+        # stops here even when the whole batch adds up to more than zero.
+        with tempfile.TemporaryDirectory() as d:
+            personal = Path(d) / "p.csv"
+            personal.write_text(
+                "date,amount,vendor,category\n2026-01-10,100.00,PAY,income\n2026-02-10,-5.00,PAY,income\n"
+            )
+            with self.assertRaises(SystemExit) as e:
+                self.summarize(Path(d) / "s.json", personal=str(personal))
+            self.assertIn("2026-02", str(e.exception))
+            self.assertFalse((Path(d) / "s.json").exists())
+
     def test_category_lists_match_the_web_app(self):
         web = json.loads((ROOT / "web" / "shared" / "categories.json").read_text())
         self.assertEqual(web["spending"], SPENDING)

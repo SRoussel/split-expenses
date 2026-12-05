@@ -2,25 +2,27 @@
 // keep. Balances come from statements (matched by an account's last four digits) or are
 // typed in, for accounts with no statements here. Everything stays in desktop-data/.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  allocation,
   ASSET_GROUPS,
   balanceAt,
+  inStocks,
   monthOf,
-  monthRange,
   pointsFor,
   savingsRate,
-  shiftMonth,
+  lastTwelve,
   unlinked,
   worthByMonth,
   worthMonths,
   withoutHome,
-  type Account,
-  type Txn,
-  type Worth,
 } from "./analytics";
+import { type Account, type Txn, type Worth } from "./types";
+import { changeWorth, getWorth, saveHoldings, saveProjection } from "./api";
 import Lede, { Fig } from "./Lede";
-import { dayLabel, money, moneyRound, monthName, percent, personLabel } from "./format";
+import { longDay, money, moneyRound, monthName, parseMoney, percent, personLabel, todayLocal } from "./format";
+import Holdings from "./Holdings";
+import Modal, { useSave } from "./Modal";
 import { Sparkline } from "./MonthChart";
 import Projection from "./Projection";
 import WorthChart, { GROUP_LABEL } from "./WorthChart";
@@ -43,15 +45,6 @@ const KIND_DEFAULT = {
   investment: { name: "Investments", type: "investment" },
 };
 const STALE_DAYS = 45;
-const longDay = (d: string) => `${dayLabel(d)}, ${d.slice(0, 4)}`;
-
-/** "12,345.67" -> cents; "" -> null; anything else -> undefined. */
-function parseMoney(text: string): number | null | undefined {
-  const s = text.replace(/[$,\s]/g, "");
-  if (!s) return null;
-  if (!/^-?\d+(\.\d{1,2})?$/.test(s)) return undefined;
-  return Math.round(Number(s) * 100);
-}
 
 type Editing = { account?: Account; prefill?: Partial<Account> } | null;
 
@@ -64,22 +57,12 @@ export default function WorthView({ txns, income }: { txns: Txn[]; income: strin
   const [withProperty, setWithProperty] = useState(true);
 
   useEffect(() => {
-    fetch("/api/worth")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`the server said ${r.status}`))))
+    getWorth()
       .then(setWorth)
       .catch((e: Error) => setError(`Couldn't load balances: ${e.message}`));
   }, []);
 
-  async function change(body: Record<string, unknown>) {
-    const r = await fetch("/api/worth", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = await r.json().catch(() => null);
-    if (!r.ok) throw new Error(data?.error ?? `Couldn't save (the server said ${r.status}).`);
-    setWorth(data as Worth);
-  }
+  const change = async (body: Record<string, unknown>) => setWorth(await changeWorth(body));
 
   const months = useMemo(() => (worth ? worthMonths(worth) : []), [worth]);
   // Many people look at net worth without the home: property and mortgages can be left out together.
@@ -87,21 +70,21 @@ export default function WorthView({ txns, income }: { txns: Txn[]; income: strin
     const all = worth ? worthByMonth(worth, months, owner) : [];
     return withProperty ? all : withoutHome(all);
   }, [worth, months, owner, withProperty]);
-  const lastTxnMonth = txns.length ? monthOf(txns[0].date) : null;
-  const yearOfTxns = lastTxnMonth ? monthRange(shiftMonth(lastTxnMonth, -11), lastTxnMonth) : [];
-  const saving = useMemo(() => savingsRate(txns, yearOfTxns, income), [txns, income, yearOfTxns.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const yearOfTxns = useMemo(() => lastTwelve(txns, todayLocal()), [txns]);
+  const saving = useMemo(() => savingsRate(txns, yearOfTxns, income), [txns, income, yearOfTxns]);
 
   // The projection is for the household, whatever "Whose" shows, and leaves the home out.
   const now = useMemo(() => (worth ? (worthByMonth(worth, months).at(-1) ?? null) : null), [worth, months]);
-  const txnMonths = useMemo(
-    () => new Set(txns.map((t) => monthOf(t.date)).filter((m) => yearOfTxns.includes(m))).size,
-    [txns, yearOfTxns.join()], // eslint-disable-line react-hooks/exhaustive-deps
-  );
+  const txnMonths = saving.months;
+
+  // Of the invested money, how much is in stocks, from what the funds hold.
+  const investedInStocks = useMemo(() => (worth ? inStocks(allocation(worth).total) : 1), [worth]);
 
   if (error) return <p className="warn">{error}</p>;
   if (!worth) return <p className="muted">Reading balances from your statements…</p>;
 
   const me = worth.me;
+  const liquid = now ? now.groups.cash + now.groups.invested + now.groups.retirement : 0;
   const who = (p: string) => (p === "joint" ? "Joint" : personLabel(p, me));
   const suggestions = unlinked(worth);
   const latest = rows[rows.length - 1];
@@ -164,7 +147,7 @@ export default function WorthView({ txns, income }: { txns: Txn[]; income: strin
               `assets ${moneyRound(assets)}`,
               latest && `debts ${moneyRound(latest.groups.debt)}`,
               saving.rate !== null &&
-                `kept ${percent(saving.rate)} of income over the last 12 months (${moneyRound(saving.kept)} of ${moneyRound(saving.earned)})`,
+                `kept ${percent(saving.rate)} of ${saving.leftOut.length ? "your income" : "income"} over the last 12 months (${moneyRound(saving.kept)} of ${moneyRound(saving.earned)}${saving.leftOut.length ? `, with your part of what's shared` : ""})`,
             ]}
           >
             {latest ? (
@@ -213,28 +196,23 @@ export default function WorthView({ txns, income }: { txns: Txn[]; income: strin
             </section>
           )}
 
+          <Holdings
+            worth={worth}
+            owner={owner}
+            who={who}
+            onSave={async (holdings) => setWorth({ ...worth, holdings: await saveHoldings(holdings) })}
+          />
+
           {now && (
             <Projection
-              start={now.groups.cash + now.groups.invested + now.groups.retirement - (now.groups.debt - now.mortgage)}
+              start={liquid - (now.groups.debt - now.mortgage)}
               stockShare={
-                now.groups.cash + now.groups.invested + now.groups.retirement > 0
-                  ? (now.groups.invested + now.groups.retirement) /
-                    (now.groups.cash + now.groups.invested + now.groups.retirement)
-                  : 0.8
+                liquid > 0 ? ((now.groups.invested + now.groups.retirement) / liquid) * investedInStocks : 0.8
               }
-              pretaxShare={
-                now.groups.cash + now.groups.invested + now.groups.retirement > 0
-                  ? now.groups.retirement / (now.groups.cash + now.groups.invested + now.groups.retirement)
-                  : 0
-              }
+              pretaxShare={liquid > 0 ? now.groups.retirement / liquid : 0}
               saved={worth.projection ?? {}}
               onSave={async (typed) => {
-                const r = await fetch("/api/projection", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify(typed),
-                });
-                if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? `the server said ${r.status}`);
+                await saveProjection(typed);
               }}
               saveMonthly={saving.earned > 0 && txnMonths ? saving.kept / txnMonths : null}
               spendMonthly={txnMonths ? saving.spent / txnMonths : 0}
@@ -367,16 +345,6 @@ export default function WorthView({ txns, income }: { txns: Txn[]; income: strin
   );
 }
 
-function useModal() {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    d?.showModal();
-    return () => d?.close();
-  }, []);
-  return ref;
-}
-
 function AccountDialog({
   worth,
   editing,
@@ -400,31 +368,15 @@ function AccountDialog({
   const [match, setMatch] = useState(start.match ?? "");
   const [closed, setClosed] = useState(a?.closed ?? false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const dialog = useModal();
+  const { busy, error, attempt } = useSave();
 
   async function run(body: Record<string, unknown>) {
-    setBusy(true);
-    setError(null);
-    try {
-      await onSave(body);
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save.");
-      setBusy(false);
-    }
+    await attempt(() => onSave(body), onClose);
   }
 
   const fields = { name, type, owner, match: match.trim() || null };
   return (
-    <dialog ref={dialog} className="export" onClose={onClose} aria-labelledby="acct-title">
-      <div className="export-head">
-        <h2 id="acct-title">{a ? "Edit account" : "Add an account"}</h2>
-        <button className="link dismiss" aria-label="Close" onClick={onClose}>
-          ×
-        </button>
-      </div>
+    <Modal title={a ? "Edit account" : "Add an account"} onClose={onClose}>
       <form
         className="export-body"
         onSubmit={(e) => {
@@ -511,7 +463,7 @@ function AccountDialog({
           </button>
         </div>
       </form>
-    </dialog>
+    </Modal>
   );
 }
 
@@ -541,32 +493,16 @@ function BalancesDialog({
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(typed.map((a) => [a.id, known(a)])),
   );
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const dialog = useModal();
+  const { busy, error, attempt } = useSave();
   const parsed = Object.fromEntries(typed.map((a) => [a.id, parseMoney(values[a.id] ?? "")]));
   const bad = typed.filter((a) => parsed[a.id] === undefined);
 
   async function save() {
-    setBusy(true);
-    setError(null);
-    try {
-      await onSave({ op: "balances", date, values: parsed });
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save.");
-      setBusy(false);
-    }
+    await attempt(() => onSave({ op: "balances", date, values: parsed }), onClose);
   }
 
   return (
-    <dialog ref={dialog} className="export" onClose={onClose} aria-labelledby="bal-title">
-      <div className="export-head">
-        <h2 id="bal-title">Update balances</h2>
-        <button className="link dismiss" aria-label="Close" onClick={onClose}>
-          ×
-        </button>
-      </div>
+    <Modal title="Update balances" onClose={onClose}>
       <form
         className="export-body"
         onSubmit={(e) => {
@@ -625,6 +561,6 @@ function BalancesDialog({
           </button>
         </div>
       </form>
-    </dialog>
+    </Modal>
   );
 }

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Shared-expense ledger: track who paid, and who owes whom.
 
@@ -27,18 +26,15 @@ Examples:
 import argparse
 import csv
 import json
-import os
 import sys
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 
-try:
-    from .categories import INCOME, SPENDING, current
-    from .people import person_dir
-except ImportError:  # run as a plain script
-    from categories import INCOME, SPENDING, current
-    from people import person_dir
+from .categories import INCOME, SPENDING, current
+from .people import person_dir
+from .summary import build_summary
+from .terminal import no_color, paint
 
 FIELDS = ["date", "type", "payer", "amount", "my_share", "name"]
 CENT = Decimal("0.01")
@@ -47,29 +43,6 @@ EXPENSE = "expense"
 SETTLEMENT = "settlement"
 OPENING_ME = "opening_me_owes"
 OPENING_PARTNER = "opening_partner_owes"
-
-# Terminal colors (auto-disabled when piped, if NO_COLOR is set, or --no-color).
-USE_COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
-if USE_COLOR and os.name == "nt":
-    os.system("")  # enables ANSI escape handling in the Windows console
-
-_CODES = {
-    "bold": "1",
-    "dim": "2",
-    "red": "31",
-    "green": "32",
-    "yellow": "33",
-    "blue": "34",
-    "magenta": "35",
-    "cyan": "36",
-}
-
-
-def paint(text, *styles):
-    if not USE_COLOR:
-        return str(text)
-    return "\033[" + ";".join(_CODES[s] for s in styles) + "m" + str(text) + "\033[0m"
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -307,12 +280,15 @@ def parse_signed_amount(s):
 def read_txn_csv(src, allowed):
     """Read a transactions CSV from split-statements (date, amount, vendor, category).
 
-    Returns totals only: overall, per category, and per month per category.
+    Returns the rows ({date, cents, category}) and totals: overall and per category.
     Rows with a bad date or amount are skipped and counted. An unknown
     category stops with an error, so nothing gets silently mislabelled.
     """
     total = Decimal("0.00")
-    dates, by_category, by_month, skipped = [], {}, {}, 0
+    dates: list[date] = []
+    rows: list[dict] = []
+    by_category: dict[str, Decimal] = {}
+    skipped = 0
     with open(src, newline="") as f:
         reader = csv.DictReader(f)
         if not reader.fieldnames or not {"date", "amount"} <= set(reader.fieldnames):
@@ -332,9 +308,8 @@ def read_txn_csv(src, allowed):
             total += amt
             dates.append(d)
             by_category[cat] = by_category.get(cat, Decimal("0.00")) + amt
-            month = by_month.setdefault(f"{d:%Y-%m}", {})
-            month[cat] = month.get(cat, Decimal("0.00")) + amt
-    return {"total": total, "dates": dates, "by_category": by_category, "by_month": by_month, "skipped": skipped}
+            rows.append({"date": d.isoformat(), "cents": cents(amt), "category": cat})
+    return {"total": total, "dates": dates, "rows": rows, "by_category": by_category, "skipped": skipped}
 
 
 def default_name(dates):
@@ -346,8 +321,10 @@ def cents(amount):
     return int(money(amount) * 100)
 
 
-def months_in_cents(by_month):
-    return {m: {c: cents(v) for c, v in sorted(cats.items())} for m, cats in sorted(by_month.items())}
+def batch_dir(args):
+    """Where a batch's files are: here (or in args.root, for split-insights), or data/<person>/ in it."""
+    root = Path(getattr(args, "root", "."))
+    return root / person_dir(args.person) if args.person else root
 
 
 def cmd_summarize(args, _path):
@@ -357,7 +334,7 @@ def cmd_summarize(args, _path):
     --no-personal) your own spending and income. No individual purchases,
     merchants or dates of purchases: those stay on this computer.
     """
-    base = person_dir(args.person) if args.person else Path(".")
+    base = batch_dir(args)
     split_src = Path(args.csv) if args.csv else base / "split_transactions.csv"
     personal_src = Path(args.personal) if args.personal else base / "personal_transactions.csv"
     out = Path(args.output) if args.output else base / "split_summary.json"
@@ -377,30 +354,15 @@ def cmd_summarize(args, _path):
     if shared and shared["total"] <= 0:
         print(paint("The shared transactions add up to $0 or less (returns only?), so they're left out.", "yellow"))
         shared = None
-    if personal and personal["by_category"].get(INCOME, Decimal(0)) < 0:
-        sys.exit(f"{personal_src}: income can't be negative.")
     if not shared and not personal:
         sys.exit(f"Nothing to summarize: no transactions in {split_src} or {personal_src}.")
 
-    dates = (shared["dates"] if shared else []) + (personal["dates"] if personal else [])
-    summary = {
-        "format": "split-summary",
-        "version": 2,
-        "name": args.name or default_name(dates),
-        "start": min(dates).isoformat(),
-        "end": max(dates).isoformat(),
-    }
-    if shared:
-        summary["shared"] = {
-            "count": len(shared["dates"]),
-            "total_cents": cents(shared["total"]),
-            "months": months_in_cents(shared["by_month"]),
-        }
-    if personal:
-        summary["personal"] = {
-            "count": len(personal["dates"]),
-            "months": months_in_cents(personal["by_month"]),
-        }
+    txns = [{**r, "kind": "shared"} for r in shared["rows"]] if shared else []
+    txns += [{**r, "kind": "personal"} for r in personal["rows"]] if personal else []
+    try:
+        summary = build_summary(txns, args.name)
+    except ValueError as e:  # income that adds up to less than zero in a month
+        sys.exit(f"{personal_src}: {e}.")
 
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(summary, indent=2) + "\n")
@@ -432,11 +394,11 @@ def cmd_archive(args, _path):
     The review history stays, so statements you've already gone through won't be
     asked about again, and nothing gets summarized twice.
     """
-    base = person_dir(args.person) if args.person else Path(".")
+    base = batch_dir(args)
     present = [base / name for name in OUTPUT_FILES if (base / name).exists()]
     if not present:
         sys.exit(f"Nothing to archive: no {', '.join(OUTPUT_FILES)} in {base}.")
-    root = Path("archive") / (args.person.lower() if args.person else "")
+    root = Path(getattr(args, "root", ".")) / "archive" / (args.person.lower() if args.person else "")
     stamp = date.today().isoformat()
     dest, n = root / stamp, 2
     while dest.exists():
@@ -454,7 +416,7 @@ def cmd_finish(args, _path):
 
     If summarizing fails, nothing is moved.
     """
-    base = person_dir(args.person) if args.person else Path(".")
+    base = batch_dir(args)
     if (base / "split_summary.json").exists():
         sys.exit(
             f"{base / 'split_summary.json'} is left over from an earlier summarize. "
@@ -649,8 +611,7 @@ def main():
 
     args = ap.parse_args()
     if getattr(args, "no_color", False):
-        global USE_COLOR
-        USE_COLOR = False
+        no_color()
     try:
         args.func(args, Path(getattr(args, "ledger", "ledger.csv")))
     except (KeyboardInterrupt, EOFError):

@@ -2,7 +2,8 @@
 // moved, where you went for the first time, and the regulars you skipped.
 
 import { useMemo } from "react";
-import { monthOf, monthRange, shiftMonth, whatChanged, type Filters, type Mover, type Txn } from "./analytics";
+import { monthOf, monthRange, shiftMonth, whatChanged, type Filters, type Mover } from "./analytics";
+import { type Txn } from "./types";
 import Lede, { Fig } from "./Lede";
 import { categoryLabel, dayLabel, monthName, moneyRound, rangeLabel } from "./format";
 
@@ -208,31 +209,36 @@ function MoverTable({
         </tr>
       </thead>
       <tbody>
-        {rows.map((r) => {
-          const share = (Math.abs(r.diff) / widest) * 50;
-          return (
-            <tr key={r.key} className="clickable" onClick={() => onPick(r.key)}>
-              <td>
-                <button className="row-button">{name(r.key)}</button>
-              </td>
-              <td className="num">{moneyRound(r.now)}</td>
-              <td className="num muted">{moneyRound(r.usual)}</td>
-              <td className="div-col">
-                <span className="div-track">
-                  <span
-                    className={`div-bar ${r.diff >= 0 ? "more" : "less"}`}
-                    style={r.diff >= 0 ? { left: "50%", width: `${share}%` } : { right: "50%", width: `${share}%` }}
-                  />
-                </span>
-              </td>
-              <td className="num">
-                {r.diff > 0 ? "▲ " : r.diff < 0 ? "▼ " : ""}
-                <Signed cents={r.diff} />
-              </td>
-            </tr>
-          );
-        })}
+        {rows.map((r) => (
+          <tr key={r.key} className="clickable" onClick={() => onPick(r.key)}>
+            <td>
+              <button className="row-button">{name(r.key)}</button>
+            </td>
+            <td className="num">{moneyRound(r.now)}</td>
+            <td className="num muted">{moneyRound(r.usual)}</td>
+            <td className="div-col">
+              <DivergingBar value={r.diff} widest={widest} />
+            </td>
+            <td className="num">
+              {r.diff > 0 ? "▲ " : r.diff < 0 ? "▼ " : ""}
+              <Signed cents={r.diff} />
+            </td>
+          </tr>
+        ))}
       </tbody>
     </table>
+  );
+}
+
+/** A bar out from the middle: right (red) for more, left (blue) for less, scaled to the widest. */
+export function DivergingBar({ value, widest }: { value: number; widest: number }) {
+  const share = Math.min(50, (Math.abs(value) / Math.max(widest, Number.EPSILON)) * 50);
+  return (
+    <span className="div-track">
+      <span
+        className={`div-bar ${value >= 0 ? "more" : "less"}`}
+        style={value >= 0 ? { left: "50%", width: `${share}%` } : { right: "50%", width: `${share}%` }}
+      />
+    </span>
   );
 }

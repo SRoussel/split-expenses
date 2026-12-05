@@ -1,8 +1,3 @@
-#!/usr/bin/env python3
-# /// script
-# requires-python = ">=3.9"
-# dependencies = ["pdfplumber"]
-# ///
 """
 Read bank statements (PDFs, or the CSV and OFX/QFX files banks let you download)
 and go through every transaction once:
@@ -43,46 +38,16 @@ try:
 except ImportError:
     sys.exit("Missing pdfplumber. Run this script with:  uv run split-statements ...")
 
-try:
-    from .bank_exports import SIGNS, is_export, read_export
-    from .categories import INCOME, SPENDING, current
-    from .people import person_dir
-except ImportError:  # run as a plain script
-    from bank_exports import SIGNS, is_export, read_export
-    from categories import INCOME, SPENDING, current
-    from people import person_dir
+from .bank_exports import SIGNS, clean_vendor, is_export, read_export
+from .categories import INCOME, SPENDING, current
+from .people import person_dir
+from .terminal import no_color, paint
 
 CATEGORIES = SPENDING
 # "id" is the transaction's id (see txn_key), so answering a transaction again
 # replaces its row instead of adding a second one. Files from older versions
 # without it still work; their rows just have no id.
 CSV_FIELDS = ["date", "amount", "vendor", "category", "id"]
-
-# ---------------------------------------------------------------------------
-# Terminal colors (auto-disabled when piped, if NO_COLOR is set, or --no-color)
-# ---------------------------------------------------------------------------
-
-USE_COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
-if USE_COLOR and os.name == "nt":
-    os.system("")  # enables ANSI escape handling in the Windows console
-
-_CODES = {
-    "bold": "1",
-    "dim": "2",
-    "red": "31",
-    "green": "32",
-    "yellow": "33",
-    "blue": "34",
-    "magenta": "35",
-    "cyan": "36",
-}
-
-
-def paint(text, *styles):
-    if not USE_COLOR:
-        return str(text)
-    return "\033[" + ";".join(_CODES[s] for s in styles) + "m" + str(text) + "\033[0m"
-
 
 # ---------------------------------------------------------------------------
 # Parsing
@@ -180,13 +145,6 @@ def normalize_date(raw, year):
         return d.strftime("%Y-%m-%d")
     except ValueError:
         return raw
-
-
-def clean_vendor(desc):
-    desc = re.sub(r"\s+", " ", desc).strip()
-    # drop long trailing reference numbers / card suffixes
-    desc = re.sub(r"\s+(?:#|ref|id)?\s?\d{6,}$", "", desc, flags=re.I)
-    return desc
 
 
 _ID_WORDS = (
@@ -364,7 +322,7 @@ def getkey(prompt):
     print(prompt, end="", flush=True)
     if not sys.stdin.isatty():
         ch = input()[:1]
-    elif os.name == "nt":
+    elif sys.platform == "win32":
         import msvcrt
 
         ch = msvcrt.getwch()
@@ -660,7 +618,8 @@ def apply_choice(choice, txn, txn_id, paths, counts):
 
 def group_pending(pending):
     """Group what's left to review by merchant and direction, in order of first appearance."""
-    groups, index = [], {}
+    groups: list[dict] = []
+    index: dict[tuple, int] = {}
     for k, source, t in pending:
         key = (vendor_match_key(t["vendor"]), t["direction"])
         if key not in index:
@@ -691,7 +650,7 @@ def item_lines(items, overrides):
 def ask_lines(n):
     """Line numbers typed as "2", "2,5" or "3-6". Returns [] (with a message) for anything else."""
     raw = input("  Which lines? e.g. 2 or 2,5 or 3-6 (Enter to cancel) > ").strip()
-    picked = set()
+    picked: set[int] = set()
     for part in filter(None, re.split(r"[\s,]+", raw)):
         m = re.fullmatch(r"(\d+)(?:-(\d+))?", part)
         if not m:
@@ -757,11 +716,12 @@ def group_line(n, total_groups, g):
     )
 
 
+NAV = {"q", "k", "u", "e"}  # quit, skip, undo, answer each line separately: leave this merchant
+
+
 def review(txns_by_file, paths, state_path):
     state = load_state(state_path)
     done = set(state["done"])
-    rules = state["vendor_rules"]
-
     pending = []
     for source, txns in txns_by_file:
         for t in txns:
@@ -789,113 +749,164 @@ def review(txns_by_file, paths, state_path):
             "dim",
         )
     )
+    Review(groups, paths, state_path, state).run()
 
-    counts = {"split": 0, "personal": 0, "income": 0, "returns": 0, "excluded": 0, "duplicates": 0}
-    history = []  # one entry per applied group, newest last, so 'u' can take answers back
 
-    def save():
-        state["done"] = sorted(done)
-        state["vendor_rules"] = rules
-        save_state(state_path, state)
+class Turn:
+    """One merchant's question: what's been shown and asked so far, and what changed."""
 
-    def set_rule(key, value, changed):
+    def __init__(self, gi, total, g):
+        self.gi, self.g = gi, g
+        self.many = len(g["items"]) > 1 and not g["each"]
+        self.line = group_line(gi + 1, total, g)
+        self.asked = False  # anything asked: otherwise a remembered answer was applied by itself
+        self.once = g["each"]  # this time only: not remembered
+        self.changed = {}  # rule key -> its value before this answer, for undo
+        self.each_key = "  e each" if self.many else ""
+
+    def show(self):
+        """The merchant (and its lines, when it has several), the first time something is asked."""
+        if not self.asked:
+            print(self.line)
+            if self.many:
+                print("\n".join(item_lines(self.g["items"], {})))
+        self.asked = True
+
+
+class Review:
+    """Going through the merchants in `groups`, one at a time, saving after each answer."""
+
+    def __init__(self, groups, paths, state_path, state):
+        self.groups, self.paths, self.state_path, self.state = groups, paths, state_path, state
+        self.done = set(state["done"])
+        self.rules = state["vendor_rules"]
+        self.counts = {"split": 0, "personal": 0, "income": 0, "returns": 0, "excluded": 0, "duplicates": 0}
+        self.history = []  # one entry per applied group, newest last, so 'u' can take answers back
+
+    def run(self):
+        gi = 0
+        while gi is not None and gi < len(self.groups):
+            gi = self.one(gi)
+        c = self.counts
+        print(
+            "\n" + paint("Done for now:", "green", "bold"),
+            f"{c['split']} split, {c['personal']} personal, {c['income']} income, "
+            f"{c['returns']} return(s), {c['excluded']} excluded"
+            + (f", {c['duplicates']} skipped as already recorded." if c["duplicates"] else "."),
+        )
+        print(paint(f"Shared: {self.paths['split']}   Personal: {self.paths['personal']}", "dim"))
+
+    def save(self):
+        self.state["done"] = sorted(self.done)
+        self.state["vendor_rules"] = self.rules
+        save_state(self.state_path, self.state)
+
+    def set_rule(self, key, value, changed):
         if key not in changed:
-            changed[key] = rules.get(key)
-        rules[key] = value
+            changed[key] = self.rules.get(key)
+        self.rules[key] = value
 
-    def undo():
-        """Take back the last answer you gave, and anything applied automatically after it."""
-        if not any(a["asked"] for a in history):
+    def undo(self):
+        """Take back the last answer you gave, and anything applied automatically after it.
+
+        Returns the index of the merchant to ask about again, or None if there was nothing to undo.
+        """
+        if not any(a["asked"] for a in self.history):
             print(paint("  Nothing to undo.", "yellow"))
             return None
-        while history:
-            action = history.pop()
+        while self.history:
+            action = self.history.pop()
             restore(action["files"])
             for key, old in action["rules"].items():
                 if old is None:
-                    rules.pop(key, None)
+                    self.rules.pop(key, None)
                 else:
-                    rules[key] = old
+                    self.rules[key] = old
             for k in action["keys"]:
-                done.discard(k)
+                self.done.discard(k)
             for name, n in action["counts"].items():
-                counts[name] -= n
-            save()
+                self.counts[name] -= n
+            self.save()
             if action["asked"]:
                 print(paint(f"  Undid: {action['note']}. Asking again.\n", "yellow"))
                 return action["index"]
         return None
 
-    gi = 0
-    while gi < len(groups):
-        g = groups[gi]
-        many = len(g["items"]) > 1 and not g["each"]
-        line = group_line(gi + 1, len(groups), g)
-        asked, once, changed = False, g["each"], {}
-        each_key = "  e each" if many else ""
+    def jump(self, gi, key):
+        """Where to go after one of NAV's keys: the next merchant's index, or None to stop."""
+        if key == "q":
+            return None
+        if key == "k":
+            return gi + 1
+        if key == "u":
+            back = self.undo()
+            return gi if back is None else back
+        g = self.groups[gi]  # "e": each of its lines becomes a question of its own
+        self.groups[gi : gi + 1] = [dict(g, items=[item], each=True) for item in g["items"]]
+        return gi
 
-        def show():
-            if not asked:
-                print(line)
-                if many:
-                    print("\n".join(item_lines(g["items"], {})))
+    def one(self, gi):
+        """Ask about (or apply the remembered answer for) one merchant. Returns where to go next."""
+        t = Turn(gi, len(self.groups), self.groups[gi])
+        direction = self.direction(t)
+        if direction in NAV:
+            return self.jump(gi, direction)
+        rule_key = t.g["vendor_key"] if direction == "out" else "in:" + t.g["vendor_key"]
+        got = self.choice(t, direction, rule_key)
+        if isinstance(got, str):  # one of NAV's keys
+            return self.jump(gi, got)
+        choice, overrides = got
+        skip_dups = self.duplicates(t, choice, overrides)
+        self.apply(t, direction, rule_key, choice, overrides, skip_dups)
+        return gi + 1
 
-        # 1. Which way did the money go?
-        direction = g["direction"]
-        if direction == "unknown":
-            remembered = rules.get("dir:" + g["vendor_key"])
-            if remembered and not g["each"]:
-                direction = remembered
-            else:
-                show()
-                asked = True
-                print(paint("  The statement doesn't say whether this was money out or in.", "yellow"))
-                ch = ask_key(
-                    f"  o out  n in  x exclude{each_key}  k skip  u undo  q quit > ",
-                    {"o", "n", "x", "k", "u", "q"} | ({"e"} if many else set()),
-                )
-                low = ch.lower()
-                if low == "q":
-                    break
-                if low == "k":
-                    gi += 1
-                    continue
-                if low == "u":
-                    back = undo()
-                    gi = gi if back is None else back
-                    continue
-                if low == "e":
-                    groups[gi : gi + 1] = [dict(g, items=[item], each=True) for item in g["items"]]
-                    continue
-                once = once or ch != low
-                direction = {"o": "out", "n": "in", "x": "exclude"}[low]
-                if not once:
-                    set_rule("dir:" + g["vendor_key"], direction, changed)
+    def direction(self, t):
+        """1. Which way did the money go? "out", "in" or "exclude", or one of NAV's keys."""
+        g = t.g
+        if g["direction"] != "unknown":
+            return g["direction"]
+        remembered = self.rules.get("dir:" + g["vendor_key"])
+        if remembered and not g["each"]:
+            return remembered
+        t.show()
+        print(paint("  The statement doesn't say whether this was money out or in.", "yellow"))
+        ch = ask_key(
+            f"  o out  n in  x exclude{t.each_key}  k skip  u undo  q quit > ",
+            {"o", "n", "x", "k", "u", "q"} | ({"e"} if t.many else set()),
+        )
+        low = ch.lower()
+        if low in NAV:
+            return low
+        t.once = t.once or ch != low
+        direction = {"o": "out", "n": "in", "x": "exclude"}[low]
+        if not t.once:
+            self.set_rule("dir:" + g["vendor_key"], direction, t.changed)
+        return direction
 
-        # 2. What was it? A remembered answer applies straight away.
-        rule_key = g["vendor_key"] if direction == "out" else "in:" + g["vendor_key"]
-        choice = "exclude" if direction == "exclude" else (None if g["each"] else rules.get(rule_key))
+    def choice(self, t, direction, rule_key):
+        """2. What was it? (choice, {line index: that line's own answer}), or one of NAV's keys.
+
+        A remembered answer applies straight away, except that a merchant with several
+        transactions is always shown, so a one-off (a TV at the grocery store) can be changed first.
+        """
+        g = t.g
+        choice = "exclude" if direction == "exclude" else (None if g["each"] else self.rules.get(rule_key))
         if choice == "self":  # remembered by an older version: only "self", no category yet
-            show()
-            asked = True
+            t.show()
             cat = None
             while cat is None:
                 cat = ask_category("Remembered as self. Which category")
             choice = {"self": cat}
-            set_rule(rule_key, choice, changed)
+            self.set_rule(rule_key, choice, t.changed)
 
-        # A merchant with several transactions is always shown, even when its answer is
-        # remembered, so a one-off (a TV at the grocery store) can be changed first.
         remembered = None
-        if many and choice is not None and direction != "exclude":
+        if t.many and choice is not None and direction != "exclude":
             remembered, choice = (choice, "remembered"), None
 
-        overrides = {}  # line index -> answer for that line only (never remembered)
-        result = None
+        overrides: dict[int, object] = {}  # line index -> answer for that line only (never remembered)
         while choice is None:
-            show()
-            asked = True
-            hint = remembered or suggest(g["vendor_key"], direction, rules)
+            t.show()
+            hint = remembered or suggest(g["vendor_key"], direction, self.rules)
             if hint:
                 label = "Remembered" if hint is remembered else "Suggested"
                 reason = "" if hint is remembered else "  " + paint("(" + hint[1] + ")", "dim")
@@ -903,107 +914,89 @@ def review(txns_by_file, paths, state_path):
                     f"  {label}: {paint(describe_choice(hint[0]), 'bold', 'green')}{reason}   "
                     f"Enter to accept{' for the rest' if overrides else ''}"
                 )
-            change_key = "  c change lines" if many else ""
-            choice, picked_once, result = ask_choice(
+            change_key = "  c change lines" if t.many else ""
+            choice, picked_once, key = ask_choice(
                 direction,
                 hint,
-                f"{change_key}{each_key}  k skip  u undo  q quit",
-                {"k", "u", "q"} | ({"e", "c"} if many else set()),
+                f"{change_key}{t.each_key}  k skip  u undo  q quit",
+                {"k", "u", "q"} | ({"e", "c"} if t.many else set()),
             )
-            if result == "c":
-                lines = ask_lines(len(g["items"]))
-                if lines:
-                    which = "Line" + ("s" if len(lines) > 1 else "") + " " + ", ".join(str(i + 1) for i in lines)
-                    print(f"  {which}, this time only:")
-                    alt, _, _ = ask_choice(direction, None, f"  {paint('Esc', 'dim')} back", {ESC})
-                    if alt is not None:
-                        overrides.update((i, alt) for i in lines)
-                    print("\n".join(item_lines(g["items"], overrides)))
-                result = None
-                continue
-            if result:
-                break
-            once = once or picked_once
+            if key == "c":
+                self.change_lines(t, direction, overrides)
+            elif key:
+                return key
+            else:
+                t.once = t.once or picked_once
+        return choice, overrides
 
-        if result == "q":
-            break
-        if result == "k":
-            gi += 1
-            continue
-        if result == "u":
-            back = undo()
-            gi = gi if back is None else back
-            continue
-        if result == "e":
-            groups[gi : gi + 1] = [dict(g, items=[item], each=True) for item in g["items"]]
-            continue
+    def change_lines(self, t, direction, overrides):
+        """Answer some of a merchant's lines differently, this time only."""
+        lines = ask_lines(len(t.g["items"]))
+        if lines:
+            which = "Line" + ("s" if len(lines) > 1 else "") + " " + ", ".join(str(i + 1) for i in lines)
+            print(f"  {which}, this time only:")
+            alt, _, _ = ask_choice(direction, None, f"  {paint('Esc', 'dim')} back", {ESC})
+            if alt is not None:
+                overrides.update((i, alt) for i in lines)
+            print("\n".join(item_lines(t.g["items"], overrides)))
 
-        # 3. Anything that looks already recorded under another id (same date, amount
-        #    and merchant)? That happens when ids change: a renamed PDF, a parser fix.
-        #    Never add those silently.
-        def choice_for(i):
-            return overrides.get(i, choice)
+    def duplicates(self, t, choice, overrides):
+        """3. Anything that looks already recorded under another id (same date, amount and
+        merchant)? That happens when ids change: a renamed PDF, a parser fix. Never add those
+        silently. Returns the ones to skip."""
+        items = t.g["items"]
+        if all(overrides.get(i, choice) == "exclude" for i in range(len(items))):
+            return set()
+        ids, looks = recorded_index(self.paths)
+        dups = [
+            k
+            for i, (k, _, txn) in enumerate(items)
+            if overrides.get(i, choice) != "exclude"
+            and k not in ids
+            and (txn["date"], txn["amount"], txn["vendor"]) in looks
+        ]
+        if not dups:
+            return set()
+        t.show()
+        print(paint(f"  {len(dups)} of these look already recorded (same date, amount and merchant).", "yellow"))
+        ans = ask_key("  s skip those (recommended)  a add anyway > ", {"s", "a"})
+        return set(dups) if ans.lower() == "s" else set()
 
-        skip_dups = set()
-        if any(choice_for(i) != "exclude" for i in range(len(g["items"]))):
-            ids, looks = recorded_index(paths)
-            dups = [
-                k
-                for i, (k, _, t) in enumerate(g["items"])
-                if choice_for(i) != "exclude" and k not in ids and (t["date"], t["amount"], t["vendor"]) in looks
-            ]
-            if dups:
-                show()
-                asked = True
-                print(
-                    paint(f"  {len(dups)} of these look already recorded (same date, amount and merchant).", "yellow")
-                )
-                ans = ask_key("  s skip those (recommended)  a add anyway > ", {"s", "a"})
-                if ans.lower() == "s":
-                    skip_dups = set(dups)
-
-        # 4. Apply it to every transaction in the group, and remember it unless told not to.
+    def apply(self, t, direction, rule_key, choice, overrides, skip_dups):
+        """4. Apply it to every transaction in the group, and remember it unless told not to."""
+        items = t.g["items"]
         action = {
-            "index": gi,
-            "asked": asked,
-            "files": snapshot(paths),
+            "index": t.gi,
+            "asked": t.asked,
+            "files": snapshot(self.paths),
             "keys": [],
             "counts": {},
-            "rules": changed,
-            "note": f"{g['items'][0][2]['vendor']} → {describe_choice(choice)}"
+            "rules": t.changed,
+            "note": f"{items[0][2]['vendor']} → {describe_choice(choice)}"
             + (f" ({len(overrides)} line(s) answered differently)" if overrides else ""),
         }
-        for i, (k, _, t) in enumerate(g["items"]):
+        for i, (k, _, txn) in enumerate(items):
             if k in skip_dups:
                 name = "duplicates"
-                counts[name] += 1
+                self.counts[name] += 1
             else:
-                name = apply_choice(choice_for(i), t, k, paths, counts)
+                name = apply_choice(overrides.get(i, choice), txn, k, self.paths, self.counts)
             action["counts"][name] = action["counts"].get(name, 0) + 1
             action["keys"].append(k)
-            done.add(k)
-        if asked and not once and direction != "exclude":
-            set_rule(rule_key, choice, changed)
-        history.append(action)
-        save()
+            self.done.add(k)
+        if t.asked and not t.once and direction != "exclude":
+            self.set_rule(rule_key, choice, t.changed)
+        self.history.append(action)
+        self.save()
 
-        rest = len(g["items"]) - len(overrides)
+        rest = len(items) - len(overrides)
         times = f" ×{rest}" if rest > 1 or overrides else ""
-        if not asked:
-            print(f"{line}  {paint('→ ' + describe_choice(choice) + ' (remembered)', 'green')}")
+        if not t.asked:
+            print(f"{t.line}  {paint('→ ' + describe_choice(choice) + ' (remembered)', 'green')}")
         else:
-            tail = " (this time only)" if once else ""
+            tail = " (this time only)" if t.once else ""
             more = f", {len(overrides)} line(s) as you set them" if overrides else ""
             print(paint(f"  → {describe_choice(choice)}{times}{tail}{more}\n", "green"))
-        gi += 1
-
-    print(
-        "\n" + paint("Done for now:", "green", "bold"),
-        f"{counts['split']} split, {counts['personal']} personal, {counts['income']} income, "
-        f"{counts['returns']} return(s), {counts['excluded']} excluded"
-        + (f", {counts['duplicates']} skipped as already recorded." if counts["duplicates"] else "."),
-    )
-    print(paint(f"Shared: {paths['split']}   Personal: {paths['personal']}", "dim"))
 
 
 # ---------------------------------------------------------------------------
@@ -1045,8 +1038,7 @@ def main():
     args = ap.parse_args()
 
     if args.no_color:
-        global USE_COLOR
-        USE_COLOR = False
+        no_color()
 
     base = person_dir(args.person) if args.person else Path(".")
     paths = {

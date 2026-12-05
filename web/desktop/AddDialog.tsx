@@ -1,9 +1,10 @@
 // Typing in a transaction yourself: cash, or anything no statement will show. split-insights
 // keeps these in desktop-data/added.json, and they count everywhere the others do.
 
-import { useEffect, useRef, useState } from "react";
-import type { Kind, Txn } from "./analytics";
-import { categoryLabel, monthName, personLabel } from "./format";
+import { useState } from "react";
+import type { Kind, Txn } from "./types";
+import { categoryLabel, monthName, personLabel, todayLocal } from "./format";
+import Modal, { useSave } from "./Modal";
 
 export type Added = {
   date: string;
@@ -21,11 +22,6 @@ function parseAmount(text: string): number | null {
   const cents = Math.round(Number(s) * 100);
   return cents > 0 ? cents : null;
 }
-
-const today = () => {
-  const d = new Date();
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-};
 
 export default function AddDialog({
   txn,
@@ -50,22 +46,14 @@ export default function AddDialog({
   onSave: (body: Record<string, unknown>) => Promise<void>;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = dialog.current;
-    d?.showModal();
-    return () => d?.close();
-  }, []);
-
-  const [date, setDate] = useState(txn?.date ?? today());
+  const [date, setDate] = useState(txn?.date ?? todayLocal());
   const [vendor, setVendor] = useState(txn?.vendor ?? "");
   const [amount, setAmount] = useState(txn ? (Math.abs(txn.cents) / 100).toFixed(2) : "");
   const [refund, setRefund] = useState(txn ? txn.cents < 0 : false);
   const [category, setCategory] = useState(txn?.category ?? "");
   const [kind, setKind] = useState<Kind>(txn?.kind ?? "personal");
   const [person, setPerson] = useState(txn?.person ?? me);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, attempt } = useSave();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [repeat, setRepeat] = useState(false);
   const [until, setUntil] = useState("");
@@ -85,15 +73,7 @@ export default function AddDialog({
   const ready = !!date && !!vendor.trim() && !!category && cents !== null && !repeatBad;
 
   async function run(body: Record<string, unknown>) {
-    setBusy(true);
-    setError(null);
-    try {
-      await onSave(body);
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save.");
-      setBusy(false);
-    }
+    await attempt(() => onSave(body), onClose);
   }
 
   function submit() {
@@ -110,13 +90,7 @@ export default function AddDialog({
   }
 
   return (
-    <dialog ref={dialog} className="export" onClose={onClose} aria-labelledby="add-title">
-      <div className="export-head">
-        <h2 id="add-title">{txn ? "Change this transaction" : "Add a transaction"}</h2>
-        <button className="link dismiss" aria-label="Close" onClick={onClose}>
-          ×
-        </button>
-      </div>
+    <Modal title={txn ? "Change this transaction" : "Add a transaction"} onClose={onClose}>
       <form
         className="export-body"
         onSubmit={(e) => {
@@ -268,6 +242,6 @@ export default function AddDialog({
           </button>
         </div>
       </form>
-    </dialog>
+    </Modal>
   );
 }

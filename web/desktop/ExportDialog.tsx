@@ -4,38 +4,20 @@
 // `npm run desktop-key`, sent straight to the app by split-insights. You and your partner go
 // together, so what they paid (their statements, or what you typed in for them) isn't left out.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { MAX_UPLOAD_MONTHS as MAX_MONTHS } from "../shared/limits";
-import {
-  latestNetWorth,
-  monthOf,
-  monthRange,
-  shiftMonth,
-  type Data,
-  type NetWorthNote,
-  type Txn,
-  type Worth,
-} from "./analytics";
-import { dayLabel, money, monthName, moneyRound, personLabel } from "./format";
+import { latestNetWorth, monthOf, monthRange, shiftMonth, type NetWorthNote } from "./analytics";
+import { type Data, type Txn } from "./types";
+import { exportSummary, getAppStatus, getWorth, sendToApp, type AppStatus, type AppUpload } from "./api";
+import { longDay, money, monthName, moneyRound, personLabel } from "./format";
+import Modal from "./Modal";
 
 // The desktop app opens the page with ?app; there the server saves the file, since the
 // app's window doesn't do browser downloads.
 const IN_APP = new URLSearchParams(location.search).has("app");
 
 const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-const longDay = (d: string) => `${dayLabel(d)}, ${d.slice(0, 4)}`;
 const shortDate = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(2, 4)}`;
-
-/** An upload in the app, as split-insights reports it ("me" is the key's owner). */
-interface AppUpload {
-  id: string;
-  name: string;
-  start: string;
-  end: string;
-  person: "me" | "partner";
-  has_shared: boolean;
-}
-type AppStatus = { connected: false } | { connected: true; url: string; uploads?: AppUpload[]; error?: string };
 
 /** One person's part of the export, as their section reports it; null when it's left out. */
 interface Plan {
@@ -44,6 +26,8 @@ interface Plan {
   end: string;
   personal: boolean;
   name: string | null;
+  /** Shared expenses before this day stay out (the app's starting balance has them). */
+  sharedFrom: string | null;
   replace: string[];
   /** What it overlaps among what this computer has sent (for a saved file's warning). */
   overlaps: Data["sent"];
@@ -96,32 +80,23 @@ export default function ExportDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ how: "sent" | "saved"; items: Done[] } | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const d = dialog.current;
-    d?.showModal();
-    d?.querySelector<HTMLButtonElement>(".btn.primary")?.focus(); // not the close button
-    return () => d?.close();
-  }, []);
 
   // Net worth goes along too, as one number for the phone's Home (not the accounts).
   const [netWorth, setNetWorth] = useState<NetWorthNote | null>(null);
   useEffect(() => {
-    fetch("/api/worth")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((w: Worth | null) => setNetWorth(w ? latestNetWorth(w) : null))
+    getWorth()
+      .then((w) => setNetWorth(latestNetWorth(w)))
       .catch(() => setNetWorth(null));
   }, []);
 
   // Ask split-insights whether a desktop key is set up, and what the app already has.
   useEffect(() => {
-    fetch("/api/app")
-      .then((r) => r.json())
-      .then((status: AppStatus) => setApp(status))
+    getAppStatus()
+      .then(setApp)
       .catch(() => setApp({ connected: false }));
   }, []);
   const live = app?.connected && !app.error && app.uploads ? app.uploads : null;
+  const balanceStarts = (app?.connected && !app.error && app.balance_starts) || null;
 
   const onPlan = useCallback((person: string, plan: Plan | null) => {
     setPlans((prev) => (JSON.stringify(prev[person]) === JSON.stringify(plan) ? prev : { ...prev, [person]: plan }));
@@ -129,23 +104,18 @@ export default function ExportDialog({
   const chosen = people.map((p) => plans[p]).filter((p): p is Plan => !!p);
   const blocked = busy || chosen.length === 0 || chosen.some((p) => !p.ok);
 
-  async function post(path: string, plan: Plan, extra: Record<string, unknown>) {
-    const r = await fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        person: plan.person,
-        start: plan.start,
-        end: plan.end,
-        personal: plan.personal,
-        name: plan.name,
-        net_worth: netWorth,
-        ...extra,
-      }),
-    });
-    const body = await r.json().catch(() => null);
-    if (!r.ok) throw new Error(body?.error ?? `the server said ${r.status}`);
-    return body;
+  /** What split-insights needs to make one person's summary. */
+  function request(plan: Plan, extra: Record<string, unknown>) {
+    return {
+      person: plan.person,
+      start: plan.start,
+      end: plan.end,
+      personal: plan.personal,
+      name: plan.name,
+      shared_from: plan.sharedFrom,
+      net_worth: netWorth,
+      ...extra,
+    };
   }
 
   /** One after the other, so if one fails, the ones before it are done and the rest aren't. */
@@ -158,12 +128,12 @@ export default function ExportDialog({
         const who = personLabel(plan.person, me);
         try {
           if (how === "sent") {
-            const body = await post("/api/app/send", plan, { replace: plan.replace });
+            const body = await sendToApp(request(plan, { replace: plan.replace }));
             items.push({ person: plan.person, name: body.summary.name, replaced: plan.replace.length });
-            onData(body.data as Data);
-            setApp(body.app as AppStatus);
+            onData(body.data);
+            setApp(body.app);
           } else {
-            const body = await post("/api/export", plan, { save: IN_APP });
+            const body = await exportSummary(request(plan, { save: IN_APP }));
             if (!body.saved) {
               // In a browser: hand it over as a download.
               const blob = new Blob([JSON.stringify(body.summary, null, 2) + "\n"], { type: "application/json" });
@@ -181,7 +151,7 @@ export default function ExportDialog({
               file: { filename: body.filename, path: body.saved },
               overlaps: plan.overlaps,
             });
-            onData(body.data as Data);
+            onData(body.data);
           }
         } catch (e) {
           const why = e instanceof Error ? e.message : "it failed";
@@ -201,14 +171,7 @@ export default function ExportDialog({
   }
 
   return (
-    <dialog ref={dialog} className="export" onClose={onClose} aria-labelledby="export-title">
-      <div className="export-head">
-        <h2 id="export-title">Export for the phone app</h2>
-        <button className="link dismiss" aria-label="Close" onClick={onClose}>
-          ×
-        </button>
-      </div>
-
+    <Modal title="Export for the phone app" focus=".btn.primary" onClose={onClose}>
       {done ? (
         <div className="export-body">
           {done.items.map((d) => (
@@ -271,6 +234,7 @@ export default function ExportDialog({
               person={p}
               solo={people.length === 1}
               inApp={live ? live.filter((u) => u.person === (p === me ? "me" : "partner")) : null}
+              balanceStarts={balanceStarts}
               onPlan={onPlan}
             />
           ))}
@@ -316,7 +280,7 @@ export default function ExportDialog({
           )}
         </form>
       )}
-    </dialog>
+    </Modal>
   );
 }
 
@@ -326,6 +290,7 @@ function PersonPart({
   person,
   solo,
   inApp,
+  balanceStarts,
   onPlan,
 }: {
   data: Data;
@@ -333,6 +298,7 @@ function PersonPart({
   /** The only person: no checkbox to leave them out. */
   solo: boolean;
   inApp: AppUpload[] | null;
+  balanceStarts: string | null;
   onPlan: (person: string, plan: Plan | null) => void;
 }) {
   const { me, income } = data;
@@ -360,7 +326,11 @@ function PersonPart({
     () => data.transactions.filter((t) => t.person === person && t.date >= range.from && t.date <= range.to),
     [data.transactions, person, range],
   );
-  const shared = picked.filter((t) => t.kind === "shared");
+  // Shared expenses before the app's starting balance are already in it, so they stay out.
+  const sharedFrom = balanceStarts && balanceStarts > range.from ? balanceStarts : null;
+  const allShared = picked.filter((t) => t.kind === "shared");
+  const shared = sharedFrom ? allShared.filter((t) => t.date >= sharedFrom) : allShared;
+  const leftOut = sharedFrom ? allShared.filter((t) => t.date < sharedFrom) : [];
   const mine = personal ? picked.filter((t) => t.kind === "personal") : [];
   const sum = (rows: Txn[]) => rows.reduce((n, t) => n + t.cents, 0);
   const sharedTotal = sum(shared);
@@ -390,6 +360,7 @@ function PersonPart({
             end: range.to,
             personal,
             name: name.trim() || null,
+            sharedFrom,
             replace: appOverlaps.filter((u) => replace.has(u.id)).map((u) => u.id),
             overlaps,
             ok: !nothing && !tooLong && range.from <= range.to,
@@ -491,6 +462,14 @@ function PersonPart({
                 </p>
               )}
             </>
+          )}
+
+          {leftOut.length > 0 && (
+            <p className="hint">
+              Leaves out {leftOut.length} shared {leftOut.length === 1 ? "expense" : "expenses"} (
+              {moneyRound(sum(leftOut))}) from before {longDay(sharedFrom!)}, when the app&apos;s starting balance
+              starts: it already covers them. Personal spending still goes.
+            </p>
           )}
 
           <label className="check-row">

@@ -223,6 +223,11 @@ export interface ImportSummary {
   name: string; // "Expenses mm/dd/yy-mm/dd/yy"
   start: string; // YYYY-MM-DD
   end: string; // YYYY-MM-DD
+  /**
+   * The earliest day the shared parts can hold: `start`, or later when the desktop page kept
+   * shared expenses before the app's starting balance out.
+   */
+  sharedFrom: string;
   shared: { count: number; totalCents: number; months: MonthTotals } | null;
   personal: { count: number; months: MonthTotals } | null;
   /**
@@ -344,6 +349,7 @@ export function parseSummary(text: string): ImportSummary {
       name,
       start,
       end,
+      sharedFrom: start,
       shared: { count: data.count as number, totalCents: total as number, months },
       personal: null,
       splits: [],
@@ -354,9 +360,24 @@ export function parseSummary(text: string): ImportSummary {
 
   onlyKeys(
     data,
-    ["format", "version", "name", "start", "end", "shared", "personal", "splits", "budgets", "net_worth"],
+    [
+      "format",
+      "version",
+      "name",
+      "start",
+      "end",
+      "shared_from",
+      "shared",
+      "personal",
+      "splits",
+      "budgets",
+      "net_worth",
+    ],
     "",
   );
+  const sharedFrom = data.shared_from === undefined ? start : data.shared_from;
+  if (!isDay(sharedFrom) || sharedFrom < start || sharedFrom > end)
+    throw new Error("The summary's dates aren't valid.");
   let shared: ImportSummary["shared"] = null;
   let personal: ImportSummary["personal"] = null;
   if (data.shared !== undefined) {
@@ -429,7 +450,7 @@ export function parseSummary(text: string): ImportSummary {
       previous_cents: (n.previous_cents as number | null) ?? null,
     };
   }
-  return { name, start, end, shared, personal, splits, budgets, netWorth };
+  return { name, start, end, sharedFrom, shared, personal, splits, budgets, netWorth };
 }
 
 /** Totals per category across all months. */
@@ -453,6 +474,41 @@ export interface StatementImport {
   budgets?: Record<string, number>;
   /** Net worth for Home, when the summary came with it. */
   net_worth?: NetWorthNote;
+}
+
+/**
+ * Takes out shared months from before the starting balance's day: what was owed then is already
+ * in it. A summary only has totals per month, so a month the day falls inside can't be split:
+ * that month comes back as `mixed`, and its shared part shouldn't be imported. Starting on the
+ * 1st of a month never leaves one. Personal spending is left as it is.
+ */
+export function trimSharedBefore(
+  summary: ImportSummary,
+  startsOn: string | null,
+): { summary: ImportSummary; dropped: { cents: number; months: string[] } | null; mixed: string | null } {
+  if (!startsOn || summary.sharedFrom >= startsOn) return { summary, dropped: null, mixed: null };
+  const cut = startsOn.slice(0, 7);
+  const groups = [summary.shared?.months, ...summary.splits.map((g) => g.months)].filter((m): m is MonthTotals => !!m);
+  const mixed = !startsOn.endsWith("-01") && groups.some((m) => cut in m) ? cut : null;
+  const droppedMonths = new Set<string>();
+  let droppedCents = 0;
+  // A group (the shared part, or one split) without the months before the cut; null when
+  // nothing's owed in what's left (returns only).
+  const trim = <G extends { months: MonthTotals; totalCents: number }>(g: G): G | null => {
+    const months = Object.fromEntries(Object.entries(g.months).filter(([m]) => m >= cut));
+    for (const m of Object.keys(g.months)) if (m < cut) droppedMonths.add(m);
+    const total = sumMonths(months);
+    droppedCents += g.totalCents - total;
+    return total > 0 ? { ...g, totalCents: total, months } : null;
+  };
+  const shared = summary.shared && trim(summary.shared);
+  const splits = summary.splits.map(trim).filter((g) => g !== null);
+  const sharedFrom = startsOn <= summary.end ? startsOn : summary.end;
+  return {
+    summary: { ...summary, shared, splits, sharedFrom: mixed ? summary.sharedFrom : sharedFrom },
+    dropped: droppedMonths.size ? { cents: droppedCents, months: [...droppedMonths].sort() } : null,
+    mixed,
+  };
 }
 
 /**
