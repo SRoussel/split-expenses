@@ -308,7 +308,7 @@ def save_state(path, state):
 # ---------------------------------------------------------------------------
 
 # One key per category, in the order of CATEGORIES.
-CATEGORY_KEYS = "123456789abc"
+CATEGORY_KEYS = "123456789abc"[: len(CATEGORIES)]
 assert len(CATEGORY_KEYS) >= len(CATEGORIES)
 ENTER, ESC = "", "\x1b"
 
@@ -407,7 +407,7 @@ KEYWORDS = [
         "out",
         r"climbing|bouldering|\bgym\b|fitness|yoga|strava|\brei\b|bike|bicycle|cycl|\bski\b|golf|"
         r"guitar|music store|craft|hobby|michaels|joann",
-        "hobbies",
+        "other",
     ),
     (
         "out",
