@@ -18,7 +18,7 @@ import {
 import { type Txn } from "./types";
 import Lede, { Fig } from "./Lede";
 import { categoryLabel, dayLabel, money, moneyRound, monthLabel, monthName } from "./format";
-import CatDot, { categoryColor, hasHue } from "./CatDot";
+import CatDot, { categoryColor } from "./CatDot";
 
 export default function BudgetsView({
   txns,
@@ -232,8 +232,8 @@ export default function BudgetsView({
 
 /** How much of the category's colour each of six steps takes, faint to full. */
 const MIX = [8, 18, 30, 46, 68, 90];
-/** Strong steps take white figures, except on the light hues (grey, travel's gold), which keep dark ones. */
-const lightHue = (category: string) => !hasHue(category) || category === "travel";
+/** Strong steps take white figures, except on the light hues (Other's grey, travel's gold, gift's pink), which keep dark ones. */
+const lightHue = (category: string) => ["other", "travel", "gift"].includes(category);
 
 function Row({
   row: r,

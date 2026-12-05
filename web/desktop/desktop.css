@@ -44,6 +44,11 @@
   --cat-travel: #b8860b;
   --cat-utilities: #2f8fc9;
   --cat-transport: #6247c2;
+  /* The smaller categories, for dots and table rows only (they're named there): charts fold
+     them into Other's grey. */
+  --cat-health: #4f6d7a;
+  --cat-household: #8c5a3c;
+  --cat-gift: #d46aa8;
   --cat-other: #9aa09c;
   /* Amounts, light to dark in one neutral grey: the grids. Colour stays with the categories. */
   --heat-0: #f6f7f7;
@@ -53,6 +58,7 @@
   --heat-4: #b8c0bc;
   --heat-5: #a1aba6;
   --heat-ink: #1d211f; /* 6:1 on the darkest step: every cell keeps the ink */
+  --deep-ink: #ffffff; /* figures on a category's strong colour */
   color-scheme: light;
 }
 
@@ -91,6 +97,9 @@
     --cat-travel: #c08d18;
     --cat-utilities: #38a6d6;
     --cat-transport: #8a73e0;
+    --cat-health: #7f98a6;
+    --cat-household: #a87a5a;
+    --cat-gift: #d97fb3;
     --cat-other: #6f7a74;
     --heat-0: #151b18;
     --heat-1: #1c2420;
@@ -99,6 +108,7 @@
     --heat-4: #3e4d46;
     --heat-5: #4f6058;
     --heat-ink: #e7eeea;
+    --deep-ink: #0b100e; /* dark mode's hues are lifted: dark figures read better */
     color-scheme: dark;
   }
 }
@@ -136,6 +146,9 @@
   --cat-travel: #c08d18;
   --cat-utilities: #38a6d6;
   --cat-transport: #8a73e0;
+  --cat-health: #7f98a6;
+  --cat-household: #a87a5a;
+  --cat-gift: #d97fb3;
   --cat-other: #6f7a74;
   --heat-0: #151b18;
   --heat-1: #1c2420;
@@ -144,6 +157,7 @@
   --heat-4: #3e4d46;
   --heat-5: #4f6058;
   --heat-ink: #e7eeea;
+  --deep-ink: #0b100e; /* dark mode's hues are lifted: dark figures read better */
   color-scheme: dark;
 }
 
@@ -2585,7 +2599,7 @@ dialog.export.wide {
   box-shadow: inset 0 0 0 1px var(--panel);
 }
 .budgets td.heat.deep {
-  color: #ffffff; /* on the category's own colour at 68% or more */
+  color: var(--deep-ink); /* on the category's own colour at 68% or more */
 }
 .budgets td.heat.deep.dark-ink {
   color: #1d211f;
