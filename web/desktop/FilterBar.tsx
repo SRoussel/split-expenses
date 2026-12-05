@@ -32,7 +32,7 @@ export default function FilterBar({
   onPreset: (p: Preset) => void;
   people: string[];
   me: string;
-  searchRef: RefObject<HTMLInputElement>;
+  searchRef: RefObject<HTMLInputElement | null>;
   onExport: () => void;
 }) {
   return (
