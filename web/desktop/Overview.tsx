@@ -148,7 +148,7 @@ export default function Overview({
         <div className="panel-head">
           <h2>Categories by month</h2>
           <span className="muted">
-            dollars; darker is a bigger month for that category. Click one to see its transactions
+            dollars; darker is further over that category's average month. Click one to see its transactions
           </span>
         </div>
         <CategoryMonths

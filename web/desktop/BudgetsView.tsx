@@ -1,10 +1,20 @@
 // Budgets: a monthly amount per category for the household (shared and personal, both of you),
 // and each month's spending against it, beside the five months before it: shaded in the
-// category's own colour, stronger for a bigger month in that category. Saved by split-insights in desktop-data/budgets.json.
+// category's own colour, stronger the further a month ran over its budget (or, without one, its
+// average month). Saved by split-insights in desktop-data/budgets.json.
 
 import { sendBudgets } from "./api";
 import { useEffect, useMemo, useState } from "react";
-import { budgetRows, monthOf, monthRange, shiftMonth, suggestBudget, type BudgetRow, type Filters } from "./analytics";
+import {
+  budgetRows,
+  emphasis,
+  monthOf,
+  monthRange,
+  shiftMonth,
+  suggestBudget,
+  type BudgetRow,
+  type Filters,
+} from "./analytics";
 import { type Txn } from "./types";
 import Lede, { Fig } from "./Lede";
 import { categoryLabel, dayLabel, money, moneyRound, monthLabel, monthName } from "./format";
@@ -209,10 +219,11 @@ export default function BudgetsView({
           </table>
         </div>
         <p className="proj-note muted">
-          Everything the two of you spent, shared and personal, against one budget per category. Budgets are saved in{" "}
-          <code>desktop-data/budgets.json</code>. Clear a budget to stop tracking that category. This page is the one
-          place budgets are set: they go to the phone app with each statement you send or export, or right away with
-          Send budgets to the app (that needs a desktop key).
+          Everything the two of you spent, shared and personal, against one budget per category. The months before are
+          shaded by how far each ran over its budget (or, without one, its average month); hover one for how much.
+          Budgets are saved in <code>desktop-data/budgets.json</code>. Clear a budget to stop tracking that category.
+          This page is the one place budgets are set: they go to the phone app with each statement you send or export,
+          or right away with Send budgets to the app (that needs a desktop key).
         </p>
       </section>
     </>
@@ -221,7 +232,6 @@ export default function BudgetsView({
 
 /** How much of the category's colour each of six steps takes, faint to full. */
 const MIX = [8, 18, 30, 46, 68, 90];
-const STEPS = MIX.length;
 /** Strong steps take white figures, except on the light hues (grey, travel's gold), which keep dark ones. */
 const lightHue = (category: string) => !hasHue(category) || category === "travel";
 
@@ -265,13 +275,11 @@ function Row({
         </button>
       </td>
       {past.map((c, i) => {
-        const spent = past.filter((v) => v > 0);
-        const low = Math.min(...spent);
-        const range = Math.max(...spent) - low;
-        const step = range > 0 ? Math.round(((c - low) / range) * (STEPS - 1)) : 0;
+        const step = emphasis(c, r.budget ?? r.average);
         return (
           <td
             key={i}
+            title={`${moneyRound(c)}: ${usualText(c, r.budget ?? r.average, r.budget !== null)}`}
             className={`num past heat${c > 0 && step >= 4 ? (lightHue(r.category) ? " deep dark-ink" : " deep") : ""}`}
             style={
               c > 0
@@ -329,4 +337,12 @@ function Row({
       </td>
     </tr>
   );
+}
+
+/** "58% over budget", "about usual": what a month was against its budget or average. */
+function usualText(cents: number, usual: number, budgeted: boolean): string {
+  if (cents <= 0 || usual <= 0) return "nothing spent";
+  const over = Math.round((cents / usual - 1) * 100);
+  const what = budgeted ? "budget" : "a usual month";
+  return Math.abs(over) < 10 ? `about ${what}` : over > 0 ? `${over}% over ${what}` : `${-over}% under ${what}`;
 }
