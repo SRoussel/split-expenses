@@ -990,9 +990,13 @@ class WindowTest(unittest.TestCase):
 
     def test_opens_an_app_window_or_else_a_tab(self):
         ran, tabs = [], []
-        window.open_window(
-            "http://u/", find=lambda: "/x/msedge.exe", run=lambda c, **k: ran.append(c), fallback=tabs.append
-        )
+
+        def run(c, **k):
+            ran.append(c)
+            return "edge"
+
+        opening = window.open_window("http://u/", find=lambda: "/x/msedge.exe", run=run, fallback=tabs.append)
+        self.assertEqual(opening, "edge", "the process, to wait for")
         self.assertEqual(ran, [["/x/msedge.exe", "--app=http://u/", "--window-size=1440,900"]])
         self.assertEqual(tabs, [])
 
@@ -1081,10 +1085,20 @@ class WindowTest(unittest.TestCase):
         busy = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
         self.addCleanup(busy.server_close)
         port = busy.server_address[1]
-        opened = []
-        with mock.patch.object(insights, "open_window", opened.append), mock.patch("builtins.print"):
+        opened, waited = [], []
+
+        class Opening:
+            def wait(self):
+                waited.append(True)
+
+        def open_window(url):
+            opened.append(url)
+            return Opening()
+
+        with mock.patch.object(insights, "open_window", open_window), mock.patch("builtins.print"):
             insights.main(["--window", "--port", str(port)])
         self.assertEqual(opened, [f"http://127.0.0.1:{port}/"])
+        self.assertEqual(waited, [True], "stays until the browser has it")
 
 
 if __name__ == "__main__":

@@ -209,7 +209,11 @@ def main(argv=None):
         if args.window and e.errno == errno.EADDRINUSE:
             # Most likely split-insights already, from another window or a terminal.
             print(f"Port {args.port} is already in use; opening a window on it.")
-            open_window(url)
+            opening = open_window(url)
+            # Stay until the browser has it: from the Start menu, WSL ends whatever this
+            # started once this exits, which can be before the window is asked for.
+            if opening:
+                opening.wait()
             return
         raise
     with server:

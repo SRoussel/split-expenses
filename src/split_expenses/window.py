@@ -51,15 +51,16 @@ def in_wsl():
 
 def open_page(url, wsl=None, which=shutil.which, run=subprocess.Popen, browser=webbrowser.open):
     """Open the page in your usual browser. Under WSL that's the Windows one, not a Linux
-    browser installed inside WSL (which is what Python would pick)."""
+    browser installed inside WSL (which is what Python would pick). Returns the process
+    that's opening it, if there is one."""
     explorer = which("explorer.exe") if (in_wsl() if wsl is None else wsl) else None
     if explorer:
         try:
-            run([explorer, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return
+            return run([explorer, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             pass
     browser(url)
+    return None
 
 
 def app_browser(wsl=None, which=shutil.which, exists=os.path.exists, platform=sys.platform):
@@ -73,21 +74,21 @@ def app_browser(wsl=None, which=shutil.which, exists=os.path.exists, platform=sy
 
 def open_window(url, find=app_browser, run=subprocess.Popen, fallback=open_page):
     """Open the page in an app window, or in a tab of the usual browser if there's no
-    browser here that does app windows."""
+    browser here that does app windows. Returns the process that's opening it, if any:
+    under WSL, exiting before it's done can stop the window from ever opening."""
     browser = find()
     if browser:
         try:
-            run(
+            return run(
                 [browser, f"--app={url}", "--window-size=1440,900"],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )
-            return
         except OSError:
             pass
-    fallback(url)
+    return fallback(url)
 
 
 def wait_for_windows(url, run=subprocess.run, exists=os.path.exists, sleep=time.sleep, tries=40):
