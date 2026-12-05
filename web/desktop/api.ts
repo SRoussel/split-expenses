@@ -142,4 +142,4 @@ export const sendBudgets = () => call<unknown>("/api/app/budgets", {}, "Couldn't
 export const sendToApp = (body: Record<string, unknown>) =>
   call<{ summary: Summary; data: Data; app: AppStatus }>("/api/app/send", body);
 export const exportSummary = (body: Record<string, unknown>) =>
-  call<{ summary: Summary; filename: string; saved: string | null; data: Data }>("/api/export", body);
+  call<{ summary: Summary; filename: string; data: Data }>("/api/export", body);

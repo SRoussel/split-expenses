@@ -12,10 +12,6 @@ import { exportSummary, getAppStatus, getWorth, sendToApp, type AppStatus, type 
 import { longDay, money, monthName, moneyRound, personLabel } from "./format";
 import Modal from "./Modal";
 
-// The desktop app opens the page with ?app; there the server saves the file, since the
-// app's window doesn't do browser downloads.
-const IN_APP = new URLSearchParams(location.search).has("app");
-
 const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 const shortDate = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(2, 4)}`;
 
@@ -38,7 +34,7 @@ type Done = {
   person: string;
   name: string;
   replaced: number;
-  file?: { filename: string; path: string | null };
+  file?: { filename: string };
   overlaps?: Data["sent"];
 };
 
@@ -133,22 +129,19 @@ export default function ExportDialog({
             onData(body.data);
             setApp(body.app);
           } else {
-            const body = await exportSummary(request(plan, { save: IN_APP }));
-            if (!body.saved) {
-              // In a browser: hand it over as a download.
-              const blob = new Blob([JSON.stringify(body.summary, null, 2) + "\n"], { type: "application/json" });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement("a");
-              a.href = url;
-              a.download = body.filename;
-              a.click();
-              setTimeout(() => URL.revokeObjectURL(url), 10_000);
-            }
+            const body = await exportSummary(request(plan, {}));
+            const blob = new Blob([JSON.stringify(body.summary, null, 2) + "\n"], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = body.filename;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 10_000);
             items.push({
               person: plan.person,
               name: body.summary.name,
               replaced: 0,
-              file: { filename: body.filename, path: body.saved },
+              file: { filename: body.filename },
               overlaps: plan.overlaps,
             });
             onData(body.data);
@@ -186,8 +179,7 @@ export default function ExportDialog({
               ) : (
                 <>
                   {personLabel(d.person, me) === "You" ? "Yours" : `${personLabel(d.person, me)}'s`}: saved{" "}
-                  <code>{d.file?.path ?? d.file?.filename}</code>
-                  {d.file?.path ? "." : " to your downloads."}
+                  <code>{d.file?.filename}</code> to your downloads.
                   {d.overlaps?.length ? (
                     <span className="warn">
                       {" "}

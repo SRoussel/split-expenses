@@ -214,7 +214,7 @@ Also bump the `?v=` numbers on the other icon links, deploy, and remove and re-a
     shared/recurring.ts   recurring-expense dates, shared by the app and the Worker
     shared/limits.ts      limits the app and the desktop page share, like 24 months per upload
     public/_headers       security headers for the pages
-    scripts/              reset-password, desktop-key, and install-app (adds the desktop app to the menu)
+    scripts/              reset-password and desktop-key
     tests/api.test.mjs    end-to-end backend tests (npm run test:api)
     tests/fake-passkey.mjs  a software passkey for those tests
     worker/index.ts       the backend's front door: routes each /api/* request
@@ -247,7 +247,6 @@ Also bump the `?v=` numbers on the other icon links, deploy, and remove and re-a
     src/files.ts          saving files (CSV exports) to the device
     src/ui.tsx            shared UI pieces
     desktop/              the desktop page that split-insights serves (npm run build:desktop)
-    src-tauri/            the desktop app around that page (npm run app)
     wrangler.jsonc        Cloudflare config
 
 ## Not done yet

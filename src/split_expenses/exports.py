@@ -4,10 +4,7 @@ The same split_summary.json that `split-ledger finish` writes (totals per month 
 category, nothing else), made from what the page shows, refilings included.
 """
 
-import json
-import os
 import re
-from pathlib import Path
 
 from . import balances
 from .budgets import budgets_to_send
@@ -84,28 +81,4 @@ def export(root, body):
     person, summary = summary_for(root, body)
     note_sent(root, person, summary, "file")
     filename = f"split_summary-{person}-{summary['start']}-to-{summary['end']}.json"
-    saved = None
-    if body.get("save") is True:  # the desktop app: no browser downloads, so save it here
-        folder = downloads_dir()
-        folder.mkdir(parents=True, exist_ok=True)
-        path = folder / filename
-        path.write_text(json.dumps(summary, indent=2) + "\n")
-        saved = str(path)
-    return {"summary": summary, "filename": filename, "saved": saved, "data": load(root)}
-
-
-def downloads_dir():
-    """Where the desktop app saves exports: SPLIT_DOWNLOADS, else Windows' Downloads when
-    running under WSL (where the phone-transfer tools are), else ~/Downloads."""
-    if os.environ.get("SPLIT_DOWNLOADS"):
-        return Path(os.environ["SPLIT_DOWNLOADS"]).expanduser()
-    users = Path("/mnt/c/Users")
-    if users.is_dir():
-        found = [
-            d / "Downloads"
-            for d in users.iterdir()
-            if (d / "Downloads").is_dir() and d.name not in ("Public", "Default", "Default User", "All Users")
-        ]
-        if len(found) == 1:
-            return found[0]
-    return Path.home() / "Downloads"
+    return {"summary": summary, "filename": filename, "data": load(root)}
