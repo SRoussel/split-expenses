@@ -33,7 +33,7 @@ from .merchants import rename
 from .phone_app import app_status, send_budgets, send_to_app
 from .store import ME, review_cache
 from .transactions import change_added, classify, load, remember
-from .window import Presence, install_shortcut, open_page, open_window, stop_when_closed
+from .window import Presence, install_shortcut, open_page, open_when_ready, open_window, stop_when_closed
 from .worth import change_worth, latest_statements, save_holdings, save_projection, worth
 
 # The built page. `npm run build:desktop` in web/ writes it.
@@ -236,7 +236,7 @@ def serve(server, root, args, url):
     if args.window:
         print(f"\nOpening {url} in a window (it stops when the window closes; Ctrl+C stops it now)")
         stop_when_closed(server, Handler.presence)
-        open_window(url)
+        open_when_ready(url)
     else:
         print(f"\nOpen {url}  (Ctrl+C to stop; reload the page to pick up new files)")
         if not args.no_open:

@@ -2,6 +2,7 @@ import csv
 import http.client
 import json
 import os
+import subprocess
 import tempfile
 import threading
 import time
@@ -1002,6 +1003,36 @@ class WindowTest(unittest.TestCase):
             tabs = []
             window.open_window("http://u/", find=find, run=run, fallback=tabs.append)
             self.assertEqual(tabs, ["http://u/"])
+
+    def test_under_wsl_it_waits_until_windows_can_load_the_page(self):
+        answers, ran, slept = [7, 7, 0], [], []
+
+        def curl(cmd, **kw):
+            ran.append(cmd)
+            return subprocess.CompletedProcess(cmd, answers.pop(0))
+
+        window.wait_for_windows("http://u/", run=curl, exists=lambda p: True, sleep=slept.append)
+        self.assertEqual(len(ran), 3, "refused twice, then the page")
+        self.assertEqual(ran[0][0], window.WINDOWS_CURL)
+        self.assertEqual(ran[0][-1], "http://u/")
+
+        ran = []
+        window.wait_for_windows("http://u/", run=curl, exists=lambda p: False)
+        self.assertEqual(ran, [], "no curl.exe: don't wait")
+
+        always_refused = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 7)  # noqa: E731
+        slept = []
+        window.wait_for_windows("http://u/", run=always_refused, exists=lambda p: True, sleep=slept.append, tries=5)
+        self.assertEqual(len(slept), 5, "gives up and opens it anyway")
+
+    def test_the_window_opens_once_ready(self):
+        steps = []
+        for wsl in (True, False):
+            steps.clear()
+            window.open_when_ready(
+                "http://u/", wsl=wsl, wait=lambda u: steps.append("wait"), open_=lambda u: steps.append("open")
+            ).join(5)
+            self.assertEqual(steps, ["wait", "open"] if wsl else ["open"])
 
     def test_gone_only_after_a_while_with_no_page(self):
         now = [0.0]
