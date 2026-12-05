@@ -3,7 +3,7 @@
 import { type RefObject } from "react";
 import { type Filters, type Preset } from "./analytics";
 import { type Kind } from "./types";
-import { personLabel, rangeLabel } from "./format";
+import { categoryLabel, personLabel, rangeLabel } from "./format";
 
 export const PRESETS: { id: Preset; label: string }[] = [
   { id: "12m", label: "Last 12 months" },
@@ -12,7 +12,7 @@ export const PRESETS: { id: Preset; label: string }[] = [
   { id: "all", label: "All time" },
 ];
 
-/** Which months, whose, which type, and a search; "Export for the phone" at the end. */
+/** Which months, whose, which type, which category, and a search; "Export for the phone" at the end. */
 export default function FilterBar({
   overview,
   f,
@@ -23,8 +23,9 @@ export default function FilterBar({
   me,
   searchRef,
   onExport,
+  categories,
 }: {
-  /** The period and search are only on the overview; the other views pick their own months. */
+  /** The period and search are only on the register and the charts; the other views pick their own months. */
   overview: boolean;
   f: Filters;
   set: (patch: Partial<Filters>) => void;
@@ -34,6 +35,8 @@ export default function FilterBar({
   me: string;
   searchRef: RefObject<HTMLInputElement | null>;
   onExport: () => void;
+  /** Offer a category to narrow to (the register). */
+  categories?: string[];
 }) {
   return (
     <form className="filterbar" aria-label="Filters" onSubmit={(e) => e.preventDefault()}>
@@ -74,6 +77,19 @@ export default function FilterBar({
           <option value="personal">Personal</option>
         </select>
       </label>
+      {categories && (
+        <label>
+          Category
+          <select value={f.category ?? ""} onChange={(e) => set({ category: e.target.value || null })}>
+            <option value="">All categories</option>
+            {categories.map((c) => (
+              <option key={c} value={c}>
+                {categoryLabel(c)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {overview && (
         <label className="grow">
           Search

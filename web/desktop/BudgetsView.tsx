@@ -1,12 +1,13 @@
 // Budgets: a monthly amount per category for the household (shared and personal, both of you),
-// and each month's spending against it. Saved by split-insights in desktop-data/budgets.json.
+// and each month's spending against it, beside the five months before it (shaded in one green,
+// darker for a bigger month in that category). Saved by split-insights in desktop-data/budgets.json.
 
 import { sendBudgets } from "./api";
 import { useEffect, useMemo, useState } from "react";
 import { budgetRows, monthOf, monthRange, shiftMonth, suggestBudget, type BudgetRow, type Filters } from "./analytics";
 import { type Txn } from "./types";
 import Lede, { Fig } from "./Lede";
-import { categoryLabel, dayLabel, money, moneyRound, monthName } from "./format";
+import { categoryLabel, dayLabel, money, moneyRound, monthLabel, monthName } from "./format";
 import CatDot from "./CatDot";
 
 export default function BudgetsView({
@@ -32,6 +33,26 @@ export default function BudgetsView({
   const month = !chosen || chosen > last ? last : chosen < first ? first : chosen;
   const months = useMemo(() => monthRange(first, last).reverse(), [first, last]);
   const rows = useMemo(() => budgetRows(txns, month, income, budgets), [txns, month, income, budgets]);
+  // The five months before this one that the files cover, and each category's spending in them.
+  const past = useMemo(
+    () => monthRange(shiftMonth(month, -5), shiftMonth(month, -1)).filter((m) => m >= first),
+    [month, first],
+  );
+  const pastSpent = useMemo(() => {
+    const out = new Map<string, number[]>();
+    const at = new Map(past.map((m, i) => [m, i]));
+    for (const t of txns) {
+      const i = at.get(monthOf(t.date));
+      if (i === undefined || t.category === income) continue;
+      if (!out.has(t.category))
+        out.set(
+          t.category,
+          past.map(() => 0),
+        );
+      out.get(t.category)![i] += t.cents;
+    }
+    return out;
+  }, [txns, past, income]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
@@ -154,6 +175,11 @@ export default function BudgetsView({
             <thead>
               <tr>
                 <th>Category</th>
+                {past.map((m) => (
+                  <th key={m} className="num past">
+                    {monthLabel(m)}
+                  </th>
+                ))}
                 <th className="num">Budget</th>
                 <th className="num">{name}</th>
                 <th className="num">Left</th>
@@ -166,6 +192,7 @@ export default function BudgetsView({
                 <Row
                   key={r.category}
                   row={r}
+                  past={pastSpent.get(r.category) ?? past.map(() => 0)}
                   busy={busy}
                   onBudget={(cents) => setOne(r.category, cents)}
                   onOpen={() => onOpen({ category: r.category, month })}
@@ -173,7 +200,7 @@ export default function BudgetsView({
               ))}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="empty">
+                  <td colSpan={6 + past.length} className="empty">
                     No spending this past year.
                   </td>
                 </tr>
@@ -192,13 +219,19 @@ export default function BudgetsView({
   );
 }
 
+/** Six steps of one green, --heat-0 … --heat-5 in desktop.css. */
+const STEPS = 6;
+
 function Row({
   row: r,
+  past,
   busy,
   onBudget,
   onOpen,
 }: {
   row: BudgetRow;
+  /** Spent in each of the months before, oldest first. */
+  past: number[];
   busy: boolean;
   onBudget: (cents: number | null) => void;
   onOpen: () => void;
@@ -228,6 +261,21 @@ function Row({
           {categoryLabel(r.category)}
         </button>
       </td>
+      {past.map((c, i) => {
+        const spent = past.filter((v) => v > 0);
+        const low = Math.min(...spent);
+        const range = Math.max(...spent) - low;
+        const step = range > 0 ? Math.round(((c - low) / range) * (STEPS - 1)) : 0;
+        return (
+          <td
+            key={i}
+            className={`num past heat${c > 0 && step >= 4 ? " deep" : ""}`}
+            style={c > 0 ? ({ "--heat": `var(--heat-${step})` } as React.CSSProperties) : undefined}
+          >
+            {c > 0 ? moneyRound(c) : <span className="muted">–</span>}
+          </td>
+        );
+      })}
       <td className="num">
         <span className="proj-input unit-money budget-input">
           <input

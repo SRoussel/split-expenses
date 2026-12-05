@@ -54,6 +54,8 @@ export interface Statement {
   date: string;
   file: string;
   name: string | null;
+  /** The day every statement for the account runs to, oldest first. */
+  dates: string[];
 }
 export const getStatements = () => call<Statement[]>("/api/statements");
 

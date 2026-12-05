@@ -2463,3 +2463,133 @@ dialog.export.wide {
   background: var(--cat-other);
   flex: none;
 }
+
+/* --- The screens: Register, Inbox, Statements, Budget, Reports --- */
+
+.nav-due {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--more);
+}
+
+/* Reports: one tab per report, above the filters. */
+.tabs {
+  display: flex;
+  gap: 22px;
+  border-bottom: 1px solid var(--line);
+  margin: -6px 0 18px;
+}
+.tab {
+  border: 0;
+  background: none;
+  padding: 10px 2px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13.5px;
+}
+.tab:hover {
+  color: var(--text);
+}
+.tab.on {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--stamp);
+}
+.to-register {
+  margin: 8px 0 0;
+}
+
+/* Statements: each account's past year, a square a month. */
+.statements td {
+  vertical-align: middle;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.statements .strong {
+  font-weight: 600;
+}
+.cov,
+.cov-months {
+  display: inline-grid;
+  grid-template-columns: repeat(12, 18px);
+  gap: 3px;
+}
+.cov-months span {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--muted);
+  text-align: center;
+  overflow: visible;
+  white-space: nowrap;
+}
+.cov-cell {
+  height: 14px;
+  border-radius: 3px;
+  background: var(--panel-2);
+}
+.cov-cell.in,
+.swatch.cov-in {
+  background: var(--stamp);
+}
+.cov-cell.missing,
+.swatch.cov-missing {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--more);
+}
+.cov-cell.due,
+.swatch.cov-due {
+  background: repeating-linear-gradient(135deg, var(--more) 0 2px, transparent 2px 5px);
+  box-shadow: inset 0 0 0 1px var(--more);
+}
+.cov-cell.none {
+  background: var(--panel-2);
+  opacity: 0.6;
+}
+.status {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.status.ok {
+  background: color-mix(in srgb, var(--stamp) 12%, var(--panel));
+  color: var(--stamp);
+}
+.status.due {
+  background: color-mix(in srgb, var(--more) 14%, var(--panel));
+  color: var(--more);
+}
+.status.gap {
+  background: var(--panel-2);
+  color: var(--text-2);
+}
+.sources {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sources li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+/* Budget: the months before, shaded like the categories-by-month grid. */
+.budgets td.heat {
+  background: var(--heat, transparent);
+  box-shadow: inset 0 0 0 1px var(--panel);
+}
+.budgets td.heat.deep {
+  color: var(--heat-ink);
+}
+.budgets th.past,
+.budgets td.past {
+  min-width: 64px;
+}

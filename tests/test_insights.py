@@ -1125,6 +1125,21 @@ class LatestStatementsTest(unittest.TestCase):
                 got, [("jordan", "7788", "2025-01-31", None), ("me", "3344", "2026-01-31", "Joint checking")]
             )
 
+    def test_every_statement_date_for_coverage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "statements").mkdir()
+            month = (
+                'Description,,Summary Amt.\nBeginning balance as of {d},,"1,000.00"\n\n'
+                'Date,Description,Amount,Running Bal.\n{d},Beginning balance as of {d},,"1,000.00"\n'
+                '{e},FAKE RENT,"-500.00","500.00"\n'
+            )
+            (root / "statements" / "checking-3344-jan.csv").write_text(month.format(d="01/01/2026", e="01/31/2026"))
+            (root / "statements" / "checking-3344-mar.csv").write_text(month.format(d="03/01/2026", e="03/31/2026"))
+            [only] = worth.latest_statements(root)
+            self.assertEqual(only["date"], "2026-03-31")
+            self.assertEqual(only["dates"], ["2026-01-31", "2026-03-31"], "February is the gap")
+
 
 class HoldingsTest(unittest.TestCase):
     """What the investment accounts hold: funds, their mix, and dollars per fund."""

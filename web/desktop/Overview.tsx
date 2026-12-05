@@ -1,4 +1,5 @@
-// Where the money goes: the overview, for the months, person and type picked in the filters.
+// Reports, Where it went: the charts for the months, person and type picked in the filters.
+// Clicking a month, category or merchant narrows everything; the transactions are in the register.
 
 import { useMemo } from "react";
 import {
@@ -16,47 +17,41 @@ import {
 } from "./analytics";
 import { type Txn } from "./types";
 import { categoryLabel, moneyRound, monthName, percent, personLabel, rangeLabel } from "./format";
+import CatDot from "./CatDot";
 import CategoryMonths from "./CategoryMonths";
 import FlowChart from "./FlowChart";
 import Lede, { Fig } from "./Lede";
 import MerchantsPanel from "./MerchantsPanel";
 import MonthChart from "./MonthChart";
-import TransactionsPanel, { type Change, type Rule } from "./TransactionsPanel";
+import FilterChips from "./FilterChips";
 
-/** "Where the money goes": the filtered months, categories, merchants and transactions. */
+/** "Where it went": the filtered months, categories and merchants. */
 export default function Overview({
   txns,
   income,
   me,
-  allCategories,
   f,
   set,
   preset,
   autosByMerchant,
   onRename,
-  onAdd,
-  onClassify,
-  onRemember,
+  onRegister,
 }: {
   txns: Txn[];
   income: string;
   me: string;
-  /** Every category there is, for refiling. */
-  allCategories: string[];
   f: Filters;
   set: (patch: Partial<Filters>) => void;
   preset: Preset | null;
   /** Every merchant name on the page, and the cleaned-up names each one covers. */
   autosByMerchant: Map<string, Set<string>>;
   onRename: (names: string[], to: string | null) => Promise<void>;
-  onAdd: (txn: Txn | null) => void;
-  onClassify: (changes: Change[]) => Promise<void>;
-  onRemember: (rules: Rule[]) => Promise<void>;
+  /** Open the register with these filters. */
+  onRegister: () => void;
 }) {
   const first = monthOf(txns[txns.length - 1].date);
   const months = useMemo(() => monthRange(f.from, f.to), [f.from, f.to]);
-  const view = useMemo(() => applyFilters(txns, f), [txns, f]);
-  const now = useMemo(() => totals(view, income), [view, income]);
+  const now = useMemo(() => totals(applyFilters(txns, f), income), [txns, f, income]);
   // Only compare with a period the files fully cover; a half-loaded one makes every change look huge.
   const before = useMemo(() => {
     const prev = previousPeriod(f);
@@ -91,14 +86,6 @@ export default function Overview({
             ? "in all"
             : `from ${rangeLabel(f.from, f.to)}`;
   const spentChange = delta("spent");
-  const chips: { label: string; clear: () => void }[] = [
-    f.month && { label: monthName(f.month), clear: () => set({ month: null }) },
-    f.category && { label: categoryLabel(f.category), clear: () => set({ category: null }) },
-    f.merchant && { label: f.merchant, clear: () => set({ merchant: null }) },
-    f.person && { label: personLabel(f.person, me), clear: () => set({ person: null }) },
-    f.kind && { label: f.kind === "shared" ? "Shared only" : "Personal only", clear: () => set({ kind: null }) },
-    f.query && { label: `“${f.query}”`, clear: () => set({ query: "" }) },
-  ].filter((c): c is { label: string; clear: () => void } => !!c);
 
   return (
     <>
@@ -128,21 +115,7 @@ export default function Overview({
         .
       </Lede>
 
-      {chips.length > 0 && (
-        <div className="chips">
-          {chips.map((c) => (
-            <button key={c.label} className="chip" onClick={c.clear} title="Remove this filter">
-              {c.label} <span aria-hidden="true">×</span>
-            </button>
-          ))}
-          <button
-            className="link"
-            onClick={() => set({ month: null, category: null, merchant: null, person: null, kind: null, query: "" })}
-          >
-            Clear all <kbd>Esc</kbd>
-          </button>
-        </div>
-      )}
+      <FilterChips f={f} set={set} me={me} />
 
       <section className="panel">
         <div className="panel-head">
@@ -216,7 +189,10 @@ export default function Overview({
                   aria-pressed={f.category === c.category}
                   onClick={() => set({ category: f.category === c.category ? null : c.category })}
                 >
-                  <span className="ledger-name">{categoryLabel(c.category)}</span>
+                  <span className="ledger-name">
+                    <CatDot category={c.category} />
+                    {categoryLabel(c.category)}
+                  </span>
                   <span className="leader" aria-hidden="true" />
                   <span className="ledger-meta">{percent(c.share)}</span>
                   <span className="ledger-amount">{moneyRound(c.total)}</span>
@@ -242,17 +218,11 @@ export default function Overview({
         />
       </div>
 
-      <TransactionsPanel
-        txns={view}
-        all={txns}
-        me={me}
-        income={income}
-        categories={allCategories}
-        onMerchant={(merchant) => set({ merchant })}
-        onAdd={onAdd}
-        onClassify={onClassify}
-        onRemember={onRemember}
-      />
+      <p className="to-register">
+        <button className="btn" onClick={onRegister}>
+          See these {now.count.toLocaleString()} purchases in the register →
+        </button>
+      </p>
     </>
   );
 }
