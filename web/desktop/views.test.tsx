@@ -13,6 +13,7 @@ import Overview from "./Overview.tsx";
 import PricesView from "./PricesView.tsx";
 import RecurringView from "./RecurringView.tsx";
 import RegisterView from "./RegisterView.tsx";
+import { layers } from "./MonthChart.tsx";
 import ReviewView from "./ReviewView.tsx";
 import Sidebar from "./Sidebar.tsx";
 import StatementsView, { coverage, isDue } from "./StatementsView.tsx";
@@ -273,4 +274,29 @@ test("the views that load from split-insights start out waiting", () => {
   // Their fetches run in effects, which don't run here: just check they draw before the answer.
   assert.doesNotThrow(() => renderToString(<WorthView txns={TXNS} income={INCOME} />));
   assert.doesNotThrow(() => renderToString(<ReviewView me="me" onChanged={noop} onExport={noop} />));
+});
+
+test("spending by month stacks the hued categories biggest first, the rest folded in grey", () => {
+  const row = (category: string, perMonth: number[]) => ({
+    category,
+    perMonth,
+    total: perMonth.reduce((a, b) => a + b, 0),
+    count: 1,
+    share: 0,
+  });
+  const got = layers([
+    row("groceries", [300, 200]),
+    row("health", [50, 0]),
+    row("housing", [1000, 1000]),
+    row("gift", [0, 20]),
+  ]);
+  assert.deepEqual(
+    got.map((l) => [l.id, l.label, l.perMonth]),
+    [
+      ["housing", "Housing", [1000, 1000]],
+      ["groceries", "Groceries", [300, 200]],
+      ["rest", "Everything else", [50, 20]],
+    ],
+  );
+  assert.equal(got[2].color, "var(--cat-other)");
 });

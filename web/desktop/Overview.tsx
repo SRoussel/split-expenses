@@ -6,7 +6,6 @@ import {
   applyFilters,
   byCategory,
   byMerchant,
-  byMonth,
   change,
   monthOf,
   monthRange,
@@ -22,7 +21,7 @@ import CategoryMonths from "./CategoryMonths";
 import FlowChart from "./FlowChart";
 import Lede, { Fig } from "./Lede";
 import MerchantsPanel from "./MerchantsPanel";
-import MonthChart from "./MonthChart";
+import MonthChart, { layers } from "./MonthChart";
 import FilterChips from "./FilterChips";
 
 /** "Where it went": the filtered months, categories and merchants. */
@@ -58,7 +57,10 @@ export default function Overview({
     return prev.from < first ? null : totals(applyFilters(txns, prev), income);
   }, [txns, f, income, first]);
   const delta = (key: "spent" | "shared" | "personal" | "income") => (before ? change(now[key], before[key]) : null);
-  const monthRows = useMemo(() => byMonth(applyFilters(txns, f, "month"), months, income), [txns, f, months, income]);
+  const monthLayers = useMemo(
+    () => layers(byCategory(applyFilters(txns, f, "month"), months, income)),
+    [txns, f, months, income],
+  );
   const categories = useMemo(
     () => byCategory(applyFilters(txns, f, "category"), months, income),
     [txns, f, months, income],
@@ -121,36 +123,21 @@ export default function Overview({
         <div className="panel-head">
           <h2>{what} by month</h2>
           <div className="legend">
-            <span>
-              <span className="swatch shared" />
-              Shared
-            </span>
-            <span>
-              <span className="swatch personal" />
-              Personal
-            </span>
+            {[...monthLayers].reverse().map((l) => (
+              <span key={l.id}>
+                <span className="swatch" style={{ background: l.color }} />
+                {l.label}
+              </span>
+            ))}
           </div>
         </div>
-        <MonthChart rows={monthRows} selected={f.month} onSelect={(month) => set({ month })} />
+        <MonthChart months={months} layers={monthLayers} selected={f.month} onSelect={(month) => set({ month })} />
       </section>
 
       <section className="panel">
         <div className="panel-head">
           <h2>Where it went</h2>
-          <div className="legend">
-            <span>
-              <span className="swatch shared" />
-              Shared
-            </span>
-            <span>
-              <span className="swatch personal" />
-              Personal
-            </span>
-            <span>
-              <span className="swatch kept" />
-              Kept
-            </span>
-          </div>
+          <span className="muted">money in, split into shared, personal and kept, then by category</span>
         </div>
         <div className="scroll-x">
           <FlowChart txns={flowTxns} income={income} selected={f.category} onSelect={(category) => set({ category })} />
