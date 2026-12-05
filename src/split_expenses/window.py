@@ -38,6 +38,9 @@ LINUX_BROWSERS = ["microsoft-edge", "google-chrome", "chromium", "chromium-brows
 WSLG = "C:\\Program Files\\WSL\\wslg.exe"
 WSLG_HERE = "/mnt/c/Program Files/WSL/wslg.exe"
 
+# Windows' own curl (there since Windows 10), to see the page the way the window will.
+WINDOWS_CURL = "/mnt/c/Windows/System32/curl.exe"
+
 
 def in_wsl():
     try:
@@ -48,15 +51,16 @@ def in_wsl():
 
 def open_page(url, wsl=None, which=shutil.which, run=subprocess.Popen, browser=webbrowser.open):
     """Open the page in your usual browser. Under WSL that's the Windows one, not a Linux
-    browser installed inside WSL (which is what Python would pick)."""
+    browser installed inside WSL (which is what Python would pick). Returns the process
+    that's opening it, if there is one."""
     explorer = which("explorer.exe") if (in_wsl() if wsl is None else wsl) else None
     if explorer:
         try:
-            run([explorer, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return
+            return run([explorer, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             pass
     browser(url)
+    return None
 
 
 def app_browser(wsl=None, which=shutil.which, exists=os.path.exists, platform=sys.platform):
@@ -70,21 +74,56 @@ def app_browser(wsl=None, which=shutil.which, exists=os.path.exists, platform=sy
 
 def open_window(url, find=app_browser, run=subprocess.Popen, fallback=open_page):
     """Open the page in an app window, or in a tab of the usual browser if there's no
-    browser here that does app windows."""
+    browser here that does app windows. Returns the process that's opening it, if any:
+    under WSL, exiting before it's done can stop the window from ever opening."""
     browser = find()
     if browser:
         try:
-            run(
+            return run(
                 [browser, f"--app={url}", "--window-size=1440,900"],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )
-            return
         except OSError:
             pass
-    fallback(url)
+    return fallback(url)
+
+
+def wait_for_windows(url, run=subprocess.run, exists=os.path.exists, sleep=time.sleep, tries=40):
+    """Under WSL, Windows can reach a new port only once WSL has noticed it's listening, a
+    moment after it starts. A window opened before then says it can't connect, so wait
+    until Windows can load the page (at most a few seconds; then open it anyway)."""
+    if not exists(WINDOWS_CURL):
+        return
+    for _ in range(tries):
+        try:
+            done = run(
+                [WINDOWS_CURL, "-s", "-o", "NUL", "--max-time", "2", url],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                cwd="/mnt/c",
+            )
+        except OSError:
+            return
+        if done.returncode == 0:
+            return
+        sleep(0.1)
+
+
+def open_when_ready(url, wsl=None, wait=wait_for_windows, open_=open_window):
+    """Open the window from a thread, so the server is already answering, and under WSL
+    only once Windows can reach it."""
+
+    def go():
+        if in_wsl() if wsl is None else wsl:
+            wait(url)
+        open_(url)
+
+    thread = threading.Thread(target=go, daemon=True)
+    thread.start()
+    return thread
 
 
 class Presence:
