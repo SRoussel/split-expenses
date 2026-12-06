@@ -9,7 +9,7 @@
 </p>
 
 <p>
-  <img src="screenshots/desktop.png" alt="The desktop page: a year of spending by month, category and merchant" width="790">
+  <img src="screenshots/desktop.png" alt="The desktop page's Reports: a year of spending by month, and where the money went" width="790">
 </p>
 
 My partner and I share a lot of expenses, and I wanted an easy way to keep track of who owes who without handing our bank statements to a budgeting app. This is what I ended up with.
@@ -18,7 +18,7 @@ It has three parts:
 
 - **Python scripts** that run on my computer. One reads bank statements (PDFs, or the CSV and OFX files banks let you download) and walks me through every transaction so I can mark it as mine, shared, or neither, with a category. The other keeps a running ledger and makes a small summary file for the app. See [src/split_expenses/README.md](src/split_expenses/README.md).
 - **A web app** we both use from our phones. It shows the balance, lets either of us add an expense or settle up, and has spending and cash flow reports by month and category. It runs on Cloudflare (a Worker plus a D1 database). See [web/README.md](web/README.md).
-- **A desktop page** for digging into every transaction, both of ours, on my computer: where the money goes, what changed this month, recurring charges, a year in review, and our net worth. `uv run split-insights` serves it locally, so the details never leave the machine. `--window` opens it in a window of its own, and there's a Start menu shortcut for that. See the split-insights section of [src/split_expenses/README.md](src/split_expenses/README.md#split-insights).
+- **A desktop page** for every transaction, both of ours, on my computer. It works like a small finance app: a **Register** of every transaction to search and refile, an **Inbox** for going through new statements, **Statements** saying which accounts have a new one to download, a **Budget** per category, **Reports** (where the money went, what changed, recurring charges, what things cost, a year in review) and our **Net worth**. `uv run split-insights` serves it locally, so the details never leave the machine. `--window` opens it in a window of its own, and there's a Start menu shortcut for that. See the split-insights section of [src/split_expenses/README.md](src/split_expenses/README.md#split-insights).
 
 It's built for exactly two people. The app won't let a third person join.
 
@@ -76,7 +76,7 @@ It opens at http://127.0.0.1:8765. For a window of its own, `uv run split-insigh
 ## A typical month
 
 1. Download the month's statements into `statements/`: PDFs, or the bank's CSV or OFX download.
-2. Run `uv run split-statements statements` and go through what's new, or do it on the desktop page under **Go through statements**. It remembers merchants, so after the first month it's mostly pressing Enter.
+2. Run `uv run split-statements statements` and go through what's new, or do it in the desktop page's **Inbox**. It remembers merchants, so after the first month it's mostly pressing Enter.
 3. Run `uv run split-ledger finish` (add `--person sam` if you're doing Sam's statements on the same computer), or use **Finish this batch** on the desktop page. It writes the summary, moves the batch into `archive/`, and prints the path of the file to import.
 4. Get that file to your phone (AirDrop works) and import it in the app under **More > Import statement summary**, saying whose statement it is.
 5. Add anything else by hand in the app as it happens, and settle up whenever.
