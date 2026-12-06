@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { REAL_RETURNS } from "./history";
 import {
+  GUARDRAILS,
   coastNumber,
   earliestRetirement,
   enoughAtRetirement,
@@ -213,7 +214,7 @@ test("enough at retirement and the coast number are each just enough", () => {
 test("levers: retiring later and saving more help, the worse end is never better, biggest swing first", () => {
   const ls = levers(plan, undefined, 300);
   const ids = ls.map((l) => l.id);
-  assert.deepEqual([...ids].sort(), ["end", "markets", "other", "retire", "save", "stocks"]);
+  assert.deepEqual([...ids].sort(), ["end", "flex", "markets", "other", "retire", "save", "stocks"]);
   for (const l of ls) assert.ok(l.worse.change <= l.better.change, l.id);
   const retire = ls.find((l) => l.id === "retire")!;
   assert.equal(retire.better.text, "Retire at 67");
@@ -234,4 +235,24 @@ test("the odds grid: spending more never helps, retiring later never hurts", () 
   for (const row of g) for (let c = 1; c < row.length; c++) assert.ok(row[c] >= row[c - 1]);
   for (let r = 1; r < g.length; r++) for (let c = 0; c < 3; c++) assert.ok(g[r][c] <= g[r - 1][c]);
   assert.equal(g[1][1], lastsShare(plan, 300));
+});
+
+test("guardrails: spending flexes within its bounds, and the money lasts at least as often", () => {
+  const tight = { ...plan, spendMonthly: 5_500_00 };
+  const fixed = project(tight, 1000);
+  const flex = project({ ...tight, guardrails: true }, 1000);
+  assert.ok(flex.lasts >= fixed.lasts, `${flex.lasts} vs ${fixed.lasts}`);
+  assert.ok(flex.lasts > fixed.lasts, "a tight plan gains from cutting back in bad years");
+  assert.equal(fixed.spendLowest, undefined);
+  const low = flex.spendLowest!;
+  assert.ok(low.worst >= tight.spendMonthly * GUARDRAILS.floor - 1 && low.worst < tight.spendMonthly);
+  assert.ok(low.middle >= low.worst && low.middle <= tight.spendMonthly);
+  // With them, you could plan to spend more for the same odds.
+  assert.ok(sustainableSpend({ ...plan, guardrails: true }, 0.9, 400) > sustainableSpend(plan, 0.9, 400));
+});
+
+test("guardrails do nothing before retirement", () => {
+  const a = project({ ...plan, endAge: 60 }, 200);
+  const b = project({ ...plan, endAge: 60, guardrails: true }, 200);
+  assert.deepEqual(a.mid, b.mid);
 });

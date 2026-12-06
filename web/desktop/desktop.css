@@ -759,6 +759,10 @@ path.flow.into.faded {
 .proj-field.wide {
   grid-template-columns: minmax(0, 1fr) 11em;
 }
+/* A choice with long options: the select under its label, full width. */
+.proj-field.stack {
+  grid-template-columns: minmax(0, 1fr);
+}
 .proj-field small {
   grid-column: 1 / -1;
   color: var(--muted);
