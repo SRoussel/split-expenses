@@ -18,6 +18,7 @@ import {
   type WhatIf as WhatIfResult,
 } from "./projection";
 import { money, moneyCompact, moneyRound, parseMoney } from "./format";
+import WhatMatters from "./WhatMatters";
 
 const OLD_KEY = "insights-projection"; // where the first version kept them, in the browser
 const HEIGHT = 260;
@@ -297,6 +298,7 @@ export default function Projection({
             )}
           </p>
           <FanChart result={result} retireAge={plan.retireAge} />
+          <WhatMatters plan={plan} result={result} />
           <WhatIf plan={plan} result={result} canSpend={canSpend} />
         </>
       )}

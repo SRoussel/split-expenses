@@ -2,8 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { REAL_RETURNS } from "./history";
 import {
+  coastNumber,
+  earliestRetirement,
+  enoughAtRetirement,
   flow,
   historyAverage,
+  lastsShare,
+  levers,
+  oddsGrid,
   odds,
   project,
   stocksAt,
@@ -179,4 +185,53 @@ test("what if: spending more now costs at retirement, and retiring later can mak
   const none = whatIf(plan, { once: 0 }, undefined, undefined, 400);
   assert.equal(none.retireLater, 0);
   assert.deepEqual(none.canSpend[0], none.canSpend[1]);
+});
+
+test("the earliest safe retirement age is the first one that lasts in 9 of 10, and the one before doesn't", () => {
+  const at = earliestRetirement(plan, 0.9, 400);
+  assert.ok(at !== null && at > plan.age && at < plan.endAge, String(at));
+  assert.ok(lastsShare({ ...plan, retireAge: at }, 400) >= 0.9);
+  assert.ok(lastsShare({ ...plan, retireAge: at - 1 }, 400) < 0.9);
+  // Spending more pushes it later; nothing lasts when spending is out of reach.
+  const later = earliestRetirement({ ...plan, spendMonthly: 6_000_00 }, 0.9, 400);
+  assert.ok(later === null || later > at);
+  assert.equal(earliestRetirement({ ...plan, spendMonthly: 1_000_000_00 }, 0.9, 200), null);
+});
+
+test("enough at retirement and the coast number are each just enough", () => {
+  const enough = enoughAtRetirement(plan, 0.9, 400);
+  const atRetirement = { ...plan, age: plan.retireAge };
+  assert.ok(lastsShare({ ...atRetirement, start: enough }, 400) >= 0.9);
+  assert.ok(lastsShare({ ...atRetirement, start: enough - 20_000_00 }, 400) < 0.9);
+  const coast = coastNumber(plan, 0.9, 400);
+  assert.ok(lastsShare({ ...plan, saveMonthly: 0, start: coast }, 400) >= 0.9);
+  assert.ok(coast < enough, "growing for 25 years, you need less today than at 65");
+  // With Social Security covering it all, nothing is needed.
+  assert.equal(enoughAtRetirement({ ...plan, otherIncomeMonthly: 5_000_00, otherIncomeAge: 65 }, 0.9, 200), 0);
+});
+
+test("levers: retiring later and saving more help, the worse end is never better, biggest swing first", () => {
+  const ls = levers(plan, undefined, 300);
+  const ids = ls.map((l) => l.id);
+  assert.deepEqual([...ids].sort(), ["end", "markets", "other", "retire", "save", "stocks"]);
+  for (const l of ls) assert.ok(l.worse.change <= l.better.change, l.id);
+  const retire = ls.find((l) => l.id === "retire")!;
+  assert.equal(retire.better.text, "Retire at 67");
+  assert.ok(retire.better.change > 0 && retire.worse.change < 0);
+  const spans = ls.map((l) => l.better.change - l.worse.change);
+  assert.deepEqual(
+    spans,
+    [...spans].sort((a, b) => b - a),
+  );
+  // Already retired: no retire or save levers; with a tax rate, a tax one.
+  const retired = levers({ ...plan, age: 70, retireAge: 70, taxRate: 0.12 }, undefined, 200).map((l) => l.id);
+  assert.ok(!retired.includes("retire") && !retired.includes("save") && retired.includes("tax"));
+});
+
+test("the odds grid: spending more never helps, retiring later never hurts", () => {
+  const g = oddsGrid(plan, [60, 65, 70], [3_000_00, 4_000_00, 5_000_00], 300);
+  assert.equal(g.length, 3);
+  for (const row of g) for (let c = 1; c < row.length; c++) assert.ok(row[c] >= row[c - 1]);
+  for (let r = 1; r < g.length; r++) for (let c = 0; c < 3; c++) assert.ok(g[r][c] <= g[r - 1][c]);
+  assert.equal(g[1][1], lastsShare(plan, 300));
 });
