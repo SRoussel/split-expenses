@@ -9,6 +9,7 @@ import { fmt, todayLocal } from "./ledger";
 import { buildIndex, coverage, summarize, UNCATEGORIZED } from "./spending";
 import type { Entry, Member, SpendingData } from "./types";
 import { ErrorText } from "./ui";
+import { catStyle } from "./catColor";
 
 const dayShort = (d: string) =>
   new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
@@ -114,7 +115,7 @@ export default function HomeScreen({
           <p className="muted small">Loading…</p>
         ) : lines.length === 0 ? (
           <p className="muted small">
-            No budgets yet. Set them on the desktop page (Budgets), and they come over with your next statement upload,
+            No budgets yet. Set them on the desktop page (Budget), and they come over with your next statement upload,
             or with Send budgets to the app. Then this shows how the month is going for both of you.
           </p>
         ) : (
@@ -163,9 +164,9 @@ function BudgetMeter({ line: l, pace }: { line: { category: string; budget: numb
   const pct = (v: number) => `${(Math.max(0, v) / base) * 100}%`;
   const over = l.spent - l.budget;
   return (
-    <li className={`budget-line${over > 0 ? " over" : ""}`}>
+    <li className={`budget-line${over > 0 ? " over" : ""}`} style={catStyle(l.category)}>
       <div className="budget-line-text">
-        <span>{catName(l.category)}</span>
+        <span className="cat-name">{catName(l.category)}</span>
         <span className="budget-line-figures">
           {fmt(l.spent)} <span className="muted">of {fmt(l.budget)}</span>
           {over > 0 && <span className="budget-over-text"> · ▲ {fmt(over)} over</span>}

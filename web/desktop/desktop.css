@@ -1,9 +1,8 @@
 /* Split Insights: Ledger's colours set in Inter. White sheets on a cool grey ground, ink
    figures with aligned digits, one deep green for what you act on and for money in, and a
    sentence at the top of each screen instead of rows of tiles. Each spending category has a
-   colour of its own (--cat-*), used for its dot, its chart marks and nothing else; amounts
-   are shaded in one green from light to dark. Year in review still prints like an old
-   green-bar computer report, in mono. */
+   colour of its own (--cat-*), used for its dot, its chart marks and its shaded cells, and
+   nothing else. Year in review still prints like an old green-bar computer report, in mono. */
 
 :root {
   --plane: #f1f3f2; /* the ground the sheets sit on */
@@ -34,9 +33,9 @@
   --greenbar: #dcefdc; /* the stripes on Year in review's printout */
   --sans: "Inter", -apple-system, "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
-  /* Category colours, for the seven biggest categories (HUED in CatDot.tsx), checked in that
-     order for colour-blind separation and contrast on the sheet. No green: that's the accent's.
-     Household, health, gift and other share the grey: past seven, hues blur. */
+  /* Category colours. Charts give bands to the seven biggest (HUED in CatDot.tsx), checked in
+     that order for colour-blind separation and contrast on the sheet. No green: that's the
+     accent's. */
   --cat-housing: #2b56b8;
   --cat-dining: #0f8a72;
   --cat-groceries: #c4621f;
@@ -50,7 +49,6 @@
   --cat-household: #8c5a3c;
   --cat-gift: #d46aa8;
   --cat-other: #9aa09c;
-  /* Amounts, light to dark in one neutral grey: the grids. Colour stays with the categories. */
   /* Figures on a category's strongest shade, where white reads better than the text colour
      (4.2:1 or more); the rest keep the text colour. */
   --on-housing: #ffffff;

@@ -6,6 +6,7 @@ import { moneyPercent } from "./redact";
 import { rangeMonths, rangeReport, reportCsv, type Range, type SpendingIndex, type View } from "./spending";
 import type { SpendingBatch } from "./types";
 import { TallyLine } from "./ui";
+import { catStyle } from "./catColor";
 
 const monthLong = (m: string) =>
   new Date(`${m}-01T00:00:00Z`).toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
@@ -131,7 +132,7 @@ export default function Trends({
               {report.categories.map((c) => {
                 const isOpen = open === c.category;
                 return (
-                  <li key={c.category}>
+                  <li key={c.category} style={catStyle(c.category)}>
                     <button
                       aria-expanded={isOpen}
                       onClick={() => setOpen(isOpen ? null : c.category)}

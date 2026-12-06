@@ -1,47 +1,70 @@
-/* Split: the receipt roll.
-   The app is a till receipt coming off a grey roll. The ledger is printed on it line by line,
-   with dotted leaders from each name to its amount and a torn edge at the end. The spending tab
-   is the same paper read as an adding-machine tape: tallies, subtotals and printed bars.
-   One monospace face for anything printed (numbers, labels, headings); a plain sans for names
-   people typed and for sentences, so a long list stays easy to read. */
+/* Split: Ledger's colours set in Inter, the same look as the desktop page. A white sheet on a
+   cool grey ground, ink figures with aligned digits, dotted leaders from each name to its amount,
+   one deep green for what you act on and for money in, and red for what you owe. Each spending
+   category has a colour of its own (--cat-*, the desktop page's), on its bars and its dot. */
 
 :root {
-  --roll: #e2e6e3; /* the page behind the paper */
-  --paper: #fcfdfc;
-  --paper-2: #eef1ef; /* pressed rows, selected chart column */
-  --ink: #1b221e;
-  --faded: #5f6964; /* secondary text; 5:1 on paper */
-  --rule: #c5cdc8;
-  --stamp: #1f7a5a; /* the green of the icon, used sparingly */
-  --stamp-text: #fcfdfc;
-  --pos: #1b7149;
+  --roll: #f1f3f2; /* the ground the sheet sits on */
+  --paper: #ffffff;
+  --paper-2: #e4ebe7; /* pressed rows, selected chart column */
+  --ink: #1d211f;
+  --faded: #5f6862; /* secondary text; 5.6:1 on the sheet */
+  --rule: #c5cdc8; /* dotted leaders, chart guides */
+  --line: #e1e5e2; /* ruled lines between sections */
+  --stamp: #1b6b4f; /* Ledger green: actions, money in, the selected thing */
+  --stamp-text: #ffffff;
+  --pos: #1b6b4f;
   --neg: #a8342a;
   --warn-bg: #fbf2d6;
   --warn-text: #5c4400;
   /* Chart marks: printed in ink; negative values in red and below the line. */
-  --chart-pos: #1b221e;
+  --chart-pos: #3d4440;
   --chart-neg: #c0392b;
-  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
-  --sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: var(--sans); /* figures: Inter with aligned digits (see body) */
+  /* Category colours, as on the desktop page. */
+  --cat-housing: #2b56b8;
+  --cat-dining: #0f8a72;
+  --cat-groceries: #c4621f;
+  --cat-entertainment: #b04a7f;
+  --cat-travel: #b8860b;
+  --cat-utilities: #2f8fc9;
+  --cat-transport: #6247c2;
+  --cat-health: #4f6d7a;
+  --cat-household: #8c5a3c;
+  --cat-gift: #d46aa8;
+  --cat-other: #9aa09c;
   color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --roll: #0c0f0e;
-    --paper: #191d1b;
-    --paper-2: #232926;
-    --ink: #e5eae7;
-    --faded: #9ba6a1;
-    --rule: #39423e;
-    --stamp: #4fc295;
-    --stamp-text: #08130e;
-    --pos: #5fcb97;
+    --roll: #0b100e;
+    --paper: #111714;
+    --paper-2: #1c2a23;
+    --ink: #e7eeea;
+    --faded: #93a39a;
+    --rule: #3a433f;
+    --line: #24302a;
+    --stamp: #3fbf8f;
+    --stamp-text: #08201a;
+    --pos: #3fbf8f;
     --neg: #f28b7c;
     --warn-bg: #352c12;
     --warn-text: #f0d68a;
-    --chart-pos: #d9dfdc;
+    --chart-pos: #8f9a94;
     --chart-neg: #ef7a6b;
+    --cat-housing: #4a78d8;
+    --cat-dining: #1fa88a;
+    --cat-groceries: #e07a35;
+    --cat-entertainment: #d0679c;
+    --cat-travel: #c08d18;
+    --cat-utilities: #38a6d6;
+    --cat-transport: #8a73e0;
+    --cat-health: #7f98a6;
+    --cat-household: #a87a5a;
+    --cat-gift: #d97fb3;
+    --cat-other: #6f7a74;
   }
 }
 
@@ -55,6 +78,7 @@ body {
   background: var(--roll);
   color: var(--ink);
   font: 16px/1.5 var(--sans);
+  font-variant-numeric: tabular-nums;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
 }
@@ -75,19 +99,7 @@ main {
   margin: 0 auto 40px;
   padding: calc(18px + env(safe-area-inset-top)) 16px 28px;
   background: var(--paper);
-}
-
-/* Torn edge under the paper. */
-main::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -9px;
-  height: 9px;
-  background:
-    linear-gradient(135deg, var(--paper) 33%, transparent 33%) 0 0 / 10px 10px repeat-x,
-    linear-gradient(225deg, var(--paper) 33%, transparent 33%) 0 0 / 10px 10px repeat-x;
+  border-radius: 0 0 14px 14px;
 }
 
 main.narrow {
@@ -111,13 +123,13 @@ h3 {
 
 h1 {
   font-size: 1.4rem;
-  letter-spacing: 0.3em;
+  letter-spacing: 0;
 }
 
 h2 {
   font-size: 1rem;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0;
 }
 
 p {
@@ -173,7 +185,7 @@ code {
 }
 
 .row.total {
-  border-top: 1px dashed var(--ink);
+  border-top: 1px solid var(--line);
   padding-top: 6px;
   font-weight: 600;
 }
@@ -207,8 +219,7 @@ label,
   font-family: var(--mono);
   font-size: 0.74rem;
   font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   color: var(--faded);
 }
 
@@ -261,8 +272,8 @@ select {
   text-transform: none;
   color: var(--ink);
   background: var(--paper);
-  border: 1.5px solid var(--rule);
-  border-radius: 2px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
   padding: 11px 12px;
   width: 100%;
   min-height: 46px;
@@ -363,23 +374,22 @@ button.chip {
 }
 
 button.chip.on {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--paper);
+  background: var(--stamp);
+  border-color: var(--stamp);
+  color: var(--stamp-text);
 }
 
 /* ---------------------------------------------------------------- buttons */
 
 button {
-  font-family: var(--mono);
-  font-size: 0.82rem;
+  font-family: var(--sans);
+  font-size: 0.92rem;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   color: var(--ink);
   background: var(--paper);
-  border: 1.5px solid var(--ink);
-  border-radius: 2px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
   padding: 12px 14px;
   min-height: 46px;
   cursor: pointer;
@@ -398,8 +408,9 @@ button:disabled {
 }
 
 button.primary {
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--stamp);
+  border-color: var(--stamp);
+  color: var(--stamp-text);
 }
 
 button.danger {
@@ -428,7 +439,7 @@ button.link.tiny {
 
 button.icon-btn {
   background: none;
-  border: 1.5px solid var(--ink);
+  border: 1px solid var(--rule);
   width: 34px;
   height: 34px;
   min-height: 0;
@@ -449,8 +460,8 @@ button.icon-btn {
 .menu {
   display: flex;
   flex-direction: column;
-  border-top: 1px dashed var(--ink);
-  border-bottom: 1px dashed var(--ink);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 
 .menu button {
@@ -474,23 +485,24 @@ button.icon-btn {
 .section-label {
   font-size: 0.74rem;
   font-weight: 500;
-  letter-spacing: 0.14em;
+  letter-spacing: 0;
   color: var(--faded);
   margin-top: 8px;
 }
 
 /* --------------------------------------------------------------- sections */
 
-/* A section of the receipt, set off by a dashed rule. */
+/* A section of the sheet, set off by a hairline. */
 .card {
-  border-top: 1px dashed var(--ink);
+  border-top: 1px solid var(--line);
   padding: 16px 0 4px;
   margin: 16px 0 0;
 }
 
 .error,
 .notice {
-  border: 1px dashed currentColor;
+  border: 1px solid currentColor;
+  border-radius: 8px;
   padding: 10px 12px;
   font-size: 0.92rem;
 }
@@ -534,7 +546,7 @@ label.custom-share {
   gap: 6px;
   margin-bottom: 22px;
   padding-bottom: 18px;
-  border-bottom: 1px dashed var(--ink);
+  border-bottom: 1px solid var(--line);
 }
 
 .brand img {
@@ -543,8 +555,9 @@ label.custom-share {
 }
 
 .brand h1 {
-  text-transform: uppercase;
-  padding-left: 0.3em; /* balance the letter-spacing after the last letter */
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .brand + .card {
@@ -564,14 +577,12 @@ label.custom-share {
 
 .masthead h1 {
   font-size: 1.15rem;
-  padding-left: 0.3em;
 }
 
 .masthead p {
   font-family: var(--mono);
   font-size: 0.7rem;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   color: var(--faded);
 }
 
@@ -613,16 +624,15 @@ label.custom-share {
   gap: 0;
   margin: 10px 0 6px;
   padding: 12px 0 14px;
-  border-top: 1px dashed var(--ink);
-  border-bottom: 1px dashed var(--ink);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 
 .balance-label {
   font-family: var(--mono);
   font-size: 0.74rem;
   font-weight: 500;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .balance-amount {
@@ -729,8 +739,7 @@ button.filters-btn[aria-expanded="true"] {
   margin: 0;
   font-family: var(--mono);
   font-size: 0.68rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   color: var(--faded);
 }
 
@@ -752,26 +761,31 @@ button.filters-btn[aria-expanded="true"] {
   margin-top: 18px;
 }
 
-/* — NOVEMBER 2026 — */
-.month-label,
+/* Section headings: left, in the text colour, like the desktop page's. */
 .card-title,
 .spending .card-title {
+  font-family: var(--sans);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0 0 8px;
+}
+
+/* — November 2026 — between the ledger's months. */
+.month-label {
   display: flex;
   align-items: center;
   gap: 10px;
   font-family: var(--mono);
   font-size: 0.7rem;
   font-weight: 500;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   color: var(--faded);
   margin: 0 0 8px;
 }
 
 .month-label::before,
-.month-label::after,
-.card-title::before,
-.card-title::after {
+.month-label::after {
   content: "";
   flex: 1;
   border-top: 1px solid var(--rule);
@@ -884,11 +898,10 @@ button.entry-btn:active:not(:disabled) {
   align-items: baseline;
   margin-top: 2px;
   padding: 8px 2px 2px;
-  border-top: 1px dashed var(--rule);
+  border-top: 1px solid var(--line);
   font-family: var(--mono);
   font-size: 0.74rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   color: var(--faded);
 }
 
@@ -912,8 +925,7 @@ button.entry-btn:active:not(:disabled) {
 
 .empty p:first-child {
   font-family: var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: 0;
   font-size: 0.85rem;
 }
 
@@ -935,12 +947,12 @@ button.entry-btn:active:not(:disabled) {
 
 input.mono {
   font-family: var(--mono) !important;
-  letter-spacing: 0.06em !important;
+  letter-spacing: 0 !important;
 }
 
 .code {
   font-size: 1.1rem;
-  letter-spacing: 0.06em;
+  letter-spacing: 0;
   word-break: break-all;
 }
 
@@ -980,7 +992,7 @@ input.mono {
   font-family: var(--mono);
   font-size: 0.82rem;
   font-weight: 500;
-  letter-spacing: 0.04em;
+  letter-spacing: 0;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.2);
   animation: toast-in 180ms ease-out;
   white-space: nowrap;
@@ -1020,7 +1032,7 @@ button.toast-action {
   font-family: var(--mono);
   font-size: 1.15rem;
   padding-bottom: 10px;
-  border-bottom: 1px dashed var(--ink);
+  border-bottom: 1px solid var(--line);
 }
 
 .struck {
@@ -1087,7 +1099,6 @@ dl.facts dd {
 .rule-row strong {
   font-family: var(--mono);
   font-weight: 500;
-  text-transform: uppercase;
   font-size: 0.9rem;
 }
 
@@ -1124,7 +1135,7 @@ button.danger-link {
   justify-content: space-between;
   gap: 8px 16px;
   flex-wrap: wrap;
-  border-top: 1px dashed var(--ink);
+  border-top: 1px solid var(--line);
   padding-top: 4px;
 }
 
@@ -1137,8 +1148,7 @@ button.danger-link {
 
 .month-nav h2 {
   font-size: 0.95rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 /* Who's covered: one printed line per person. */
@@ -1146,8 +1156,7 @@ button.danger-link {
   margin: 0 0 2px;
   font-family: var(--mono);
   font-size: 0.66rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   color: var(--faded);
 }
 
@@ -1169,8 +1178,7 @@ button.danger-link {
 }
 
 .coverage-who {
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1223,8 +1231,7 @@ button.danger-link {
 }
 
 .tally-line > span:first-child {
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0;
 }
 
 .tally-line > span:last-child {
@@ -1250,17 +1257,8 @@ button.danger-link {
 .tally-total > span:first-child {
   font-size: 0.74rem;
   font-weight: 500;
-  letter-spacing: 0.12em;
-  align-self: center;
-}
-
-/* The adding machine's total mark. */
-.tally-total > span:last-child::after {
-  content: " T";
-  font-size: 0.7rem;
-  font-weight: 500;
-  color: var(--faded);
   letter-spacing: 0;
+  align-self: center;
 }
 
 .tally-total.incomplete > span:last-child {
@@ -1315,8 +1313,7 @@ ul.cat-bars button {
   text-align: left;
   font-weight: 400;
   font-size: 0.88rem;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 ul.cat-bars button:active:not(:disabled) {
@@ -1345,12 +1342,25 @@ ul.cat-bars button:active:not(:disabled) {
   display: block;
 }
 
-/* A printed bar: blocks of ink with gaps, like a dot-matrix printer would draw it. */
+/* A category's bar, in its colour. */
 .cat-fill {
   display: block;
+  height: 8px;
+  border-radius: 0 3px 3px 0;
+  background: var(--cat, var(--chart-pos));
+  min-width: 4px;
+}
+
+/* A category's dot, before its name. */
+.cat-name::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
   height: 9px;
-  background: repeating-linear-gradient(90deg, var(--chart-pos) 0 5px, transparent 5px 7px);
-  min-width: 5px;
+  border-radius: 2px;
+  margin-right: 8px;
+  vertical-align: 0.05em;
+  background: var(--cat, var(--cat-other));
 }
 
 ul.cat-bars .change {
@@ -1388,7 +1398,6 @@ ul.cat-bars .change {
   font-size: 10.5px;
   fill: var(--faded);
   font-variant-numeric: tabular-nums;
-  text-transform: uppercase;
 }
 
 .chart .xlabel.on,
@@ -1468,8 +1477,7 @@ details summary {
   font-family: var(--mono);
   font-size: 0.74rem;
   font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   color: var(--ink);
 }
 
@@ -1491,8 +1499,7 @@ details.chart-table td {
 details.chart-table th {
   font-weight: 500;
   font-size: 0.7rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   color: var(--faded);
   border-bottom: 1px solid var(--ink);
 }
@@ -1547,7 +1554,7 @@ ul.trend-cats button[aria-expanded="true"] {
 }
 
 .spark rect {
-  fill: var(--chart-pos);
+  fill: var(--cat, var(--chart-pos));
 }
 
 .spark rect.partial {
@@ -1587,13 +1594,14 @@ details.chart-table.wide table {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
-  border: 1.5px solid var(--ink);
-  border-radius: 2px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  overflow: hidden;
 }
 
 .segmented button {
   border: 0;
-  border-left: 1.5px solid var(--ink);
+  border-left: 1px solid var(--rule);
   border-radius: 0;
   background: transparent;
   min-height: 40px;
@@ -1610,8 +1618,8 @@ details.chart-table.wide table {
 }
 
 .segmented button.on {
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--stamp);
+  color: var(--stamp-text);
 }
 
 .segmented.tabs {
@@ -1664,8 +1672,7 @@ details.chart-table.wide table {
 
 .sheet-head h2 {
   font-size: 0.85rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 @keyframes fade-in {
@@ -1716,7 +1723,7 @@ details.chart-table.wide table {
 }
 
 .move-form {
-  border-top: 1px dashed var(--ink);
+  border-top: 1px solid var(--line);
   padding-top: 14px;
 }
 
@@ -1776,6 +1783,7 @@ details.chart-table.wide table {
   position: relative;
   display: block;
   height: 8px;
+  border-radius: 3px;
   background: color-mix(in srgb, var(--rule) 45%, var(--paper));
 }
 
@@ -1788,7 +1796,7 @@ details.chart-table.wide table {
 }
 
 .budget-meter-fill {
-  background: var(--stamp);
+  background: var(--cat, var(--stamp));
 }
 
 .budget-meter-over {

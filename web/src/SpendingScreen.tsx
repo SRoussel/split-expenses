@@ -23,6 +23,7 @@ import {
 } from "./spending";
 import type { Entry, Member, SpendingBatch, SpendingData } from "./types";
 import { ConfirmDialog, ErrorText, Modal, MoneyInput, Segmented, TallyLine } from "./ui";
+import { catStyle } from "./catColor";
 
 const monthLong = (m: string) =>
   new Date(`${m}-01T00:00:00Z`).toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
@@ -251,7 +252,7 @@ export default function SpendingScreen({
                 {cats.map(([c, v]) => {
                   const avg = compare(index, view, current, userId, partnerId, (s) => s.categories[c] ?? 0).average;
                   return (
-                    <li key={c}>
+                    <li key={c} style={catStyle(c)}>
                       <button onClick={() => setDetail(c)} aria-label={`${catName(c)}: ${fmt(v)}. Details`}>
                         <span className="cat-name">{catName(c)}</span>
                         <span className="lead" aria-hidden="true" />
