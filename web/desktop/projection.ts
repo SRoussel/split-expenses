@@ -40,7 +40,19 @@ export interface Plan {
   cashReturn: number;
   /** Extra costs by age, a year's worth each (from a "what if"). In retirement they're taxed like spending. */
   costs?: Record<number, number>;
+  /**
+   * Guardrails: in retirement, spend less after bad stretches and more after good ones, the way
+   * people do, instead of the same every year (see GUARDRAILS).
+   */
+  guardrails?: boolean;
 }
+
+/**
+ * The guardrails, a simple form of Guyton and Klinger's. At retirement, note the share of savings
+ * spending takes in a year. When a bad stretch pushes it a fifth above that, spend a tenth less
+ * (never below `floor` of the plan); when a good one takes it a fifth below, a tenth more (up to `cap`).
+ */
+export const GUARDRAILS = { band: 0.2, step: 0.1, floor: 0.75, cap: 1.25 };
 
 /**
  * On average, how many years in a row are replayed from history before jumping to another point
@@ -63,6 +75,8 @@ export interface Projection {
   lasts: number;
   /** In the worst 1 in 10 outcomes, the age the money runs out; null when it lasts even then. */
   worstRunsOut: number | null;
+  /** With guardrails: the lowest monthly spending reached, in the worst 1 in 10 outcomes and the middle one. */
+  spendLowest?: { worst: number; middle: number };
 }
 
 /** A small seeded random number generator (0 to 1), so the same plan always draws the same picture. */
@@ -115,11 +129,25 @@ function runAll(p: Plan, runs: number, seed: number) {
   const pickYear = uniform(seed + 7);
   const flows = Array.from({ length: years }, (_, y) => flow(p, p.age + y));
   const mix = Array.from({ length: years }, (_, y) => stocksAt(p, p.age + y));
+  const lowest = new Float64Array(runs).fill(1);
+  const { band, step, floor, cap } = GUARDRAILS;
   let lasted = 0;
   for (let r = 0; r < runs; r++) {
     let bal = p.start;
     let at = 0;
+    let scale = 1; // the share of planned spending, moved by the guardrails
+    let firstRate = 0;
     for (let y = 0; y < years; y++) {
+      const age = p.age + y;
+      let f = flows[y];
+      if (p.guardrails && age >= p.retireAge && p.spendMonthly > 0) {
+        const rate = bal > 0 ? (p.spendMonthly * scale * 12) / bal : Infinity;
+        if (age === p.retireAge || firstRate === 0) firstRate = Number.isFinite(rate) ? rate : 0;
+        else if (rate > firstRate * (1 + band)) scale = Math.max(floor, scale * (1 - step));
+        else if (rate < firstRate * (1 - band)) scale = Math.min(cap, scale * (1 + step));
+        if (scale !== 1) f = flow({ ...p, spendMonthly: p.spendMonthly * scale }, age);
+        lowest[r] = Math.min(lowest[r], scale);
+      }
       out[r * years + y] = bal;
       let stocks: number;
       let cash: number;
@@ -135,7 +163,7 @@ function runAll(p: Plan, runs: number, seed: number) {
         cash = p.cashReturn;
       }
       const ret = Math.max(-0.9, mix[y] * stocks + (1 - mix[y]) * cash);
-      bal = bal * (1 + ret) + flows[y];
+      bal = bal * (1 + ret) + f;
       // Ran out in retirement. (Before it, a negative start just means debt is still being paid off.)
       if (bal <= 0 && p.age + y >= p.retireAge) {
         if (runsOut[r] === Infinity) runsOut[r] = p.age + y;
@@ -144,7 +172,7 @@ function runAll(p: Plan, runs: number, seed: number) {
     }
     if (runsOut[r] === Infinity) lasted++;
   }
-  return { out, years, lasted, runsOut };
+  return { out, years, lasted, runsOut, lowest };
 }
 
 const pick = (sorted: Float64Array, q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
@@ -153,7 +181,7 @@ const pick = (sorted: Float64Array, q: number) => sorted[Math.min(sorted.length 
 export const RUNS = 2000;
 
 export function project(p: Plan, runs = RUNS, seed = 1): Projection {
-  const { out, years, lasted, runsOut } = runAll(p, runs, seed);
+  const { out, years, lasted, runsOut, lowest } = runAll(p, runs, seed);
   const worst = pick(runsOut.sort(), 0.1);
   const ages: number[] = [];
   const bands: number[][] = [[], [], [], [], []];
@@ -184,6 +212,12 @@ export function project(p: Plan, runs = RUNS, seed = 1): Projection {
     examples,
     lasts: lasted / runs,
     worstRunsOut: Number.isFinite(worst) ? worst : null,
+    ...(p.guardrails && {
+      spendLowest: (() => {
+        lowest.sort();
+        return { worst: pick(lowest, 0.1) * p.spendMonthly, middle: pick(lowest, 0.5) * p.spendMonthly };
+      })(),
+    }),
   };
 }
 
@@ -372,6 +406,11 @@ export function leverPlans(p: Plan): { id: string; a: Variant; b: Variant }[] {
     id: "end",
     a: [`Make it last to ${p.endAge + 5}`, { ...p, endAge: p.endAge + 5 }],
     b: [`Make it last to ${shorter}`, { ...p, endAge: shorter }],
+  });
+  out.push({
+    id: "flex",
+    a: ["Spend the same every year", { ...p, guardrails: false }],
+    b: ["Spend less after bad years", { ...p, guardrails: true }],
   });
   if (p.otherIncomeMonthly > 0)
     out.push({

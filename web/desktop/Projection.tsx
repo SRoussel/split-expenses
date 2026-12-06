@@ -9,6 +9,7 @@ import {
   historyAverage,
   odds,
   project,
+  GUARDRAILS,
   RUNS,
   sustainableSpend,
   whatIf,
@@ -40,7 +41,8 @@ type Key =
   | "tax"
   | "pretax"
   | "market"
-  | "historyCut";
+  | "historyCut"
+  | "flex";
 type Inputs = Record<Key, string>;
 
 const num = (s: string | undefined) => {
@@ -91,6 +93,7 @@ export default function Projection({
     historyCut: "2",
     tax: "12",
     pretax: String(Math.round(pretaxShare * 100)),
+    flex: "fixed",
   };
   const [typed, setTyped] = useState<Partial<Inputs>>(() => {
     if (Object.keys(saved).length) return saved;
@@ -154,6 +157,7 @@ export default function Projection({
             stockReturn: (num(v.stockReturn) ?? 5) / 100,
             stockSwing: Math.max(0, (num(v.stockSwing) ?? 17) / 100),
             cashReturn: (num(v.cashReturn) ?? 0.5) / 100,
+            guardrails: v.flex === "guardrails",
           };
         })()
       : null;
@@ -216,6 +220,18 @@ export default function Projection({
             saveMonthly !== null ? "starts at what you kept a month this past year" : undefined,
           )}
           {field("spend", "Spend a month in retirement", "$", "starts at what you spend a month now")}
+          <label className="proj-field stack">
+            <span>In retirement</span>
+            <select id="proj-flex" value={v.flex} onChange={(e) => set("flex", e.target.value)}>
+              <option value="fixed">Spend the same every year</option>
+              <option value="guardrails">Spend less after bad years, more after good</option>
+            </select>
+            <small>
+              {v.flex === "guardrails"
+                ? `a tenth less when savings fall well behind, a tenth more when they get well ahead; between ${GUARDRAILS.floor * 100}% and ${GUARDRAILS.cap * 100}% of the amount above`
+                : "the amount above, whatever the markets do"}
+            </small>
+          </label>
           {field("other", "Social Security or pension a month", "$", "your estimate at ssa.gov")}
           {field("otherAge", "…starting at", "")}
         </fieldset>
@@ -273,7 +289,9 @@ export default function Projection({
                 {moneyRound(result.low[r])} and {moneyRound(result.high[r])}).{" "}
               </>
             ) : null}
-            Spending {moneyRound(plan.spendMonthly)} a month after tax, the money lasts to {plan.endAge} in{" "}
+            Spending {moneyRound(plan.spendMonthly)} a month after tax
+            {plan.guardrails ? " to start, less after bad years and more after good" : ""}, the money lasts to{" "}
+            {plan.endAge} in{" "}
             <b title={`${(result.lasts * 100).toFixed(1)}% of ${RUNS.toLocaleString()} futures`}>
               {odds(result.lasts)}
             </b>{" "}
@@ -287,9 +305,20 @@ export default function Projection({
                 Even in the worst 1 in 10, there&apos;s about {moneyRound(result.low[last])} left at {plan.endAge}.{" "}
               </>
             )}
+            {result.spendLowest && result.spendLowest.worst < plan.spendMonthly - 1000 && (
+              <>
+                Spending dips to <b>{moneyRound(result.spendLowest.worst)}</b> a month at its lowest in the worst 1 in
+                10
+                {result.spendLowest.middle < plan.spendMonthly - 1000
+                  ? ` (${moneyRound(result.spendLowest.middle)} in the middle one)`
+                  : ", and the middle one never cuts back"}
+                .{" "}
+              </>
+            )}
             {canSpend !== null && (
               <>
-                To make it last in 9 of 10, keep spending to about <b>{moneyRound(canSpend)}</b> a month
+                To make it last in 9 of 10, {plan.guardrails ? "start" : "keep"} spending{" "}
+                {plan.guardrails ? "at" : "to"} about <b>{moneyRound(canSpend)}</b> a month
                 {plan.otherIncomeMonthly > 0
                   ? `, counting ${moneyRound(plan.otherIncomeMonthly)} from age ${plan.otherIncomeAge}`
                   : ""}

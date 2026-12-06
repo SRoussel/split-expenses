@@ -233,6 +233,7 @@ PROJECTION_KEYS = {
     "pretax",
     "market",
     "historyCut",
+    "flex",
 }
 
 

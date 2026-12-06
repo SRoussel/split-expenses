@@ -754,9 +754,12 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(json.loads(self.request("GET", "/api/data")[1])["budgets"], {})
 
     def test_projection_numbers_are_kept(self):
-        status, body = self.post_to("/api/projection", {"age": "38", "tax": "12"})
-        self.assertEqual((status, json.loads(body)), (200, {"age": "38", "tax": "12"}))
-        self.assertEqual(json.loads(self.request("GET", "/api/worth")[1])["projection"], {"age": "38", "tax": "12"})
+        status, body = self.post_to("/api/projection", {"age": "38", "tax": "12", "flex": "guardrails"})
+        self.assertEqual((status, json.loads(body)), (200, {"age": "38", "tax": "12", "flex": "guardrails"}))
+        self.assertEqual(
+            json.loads(self.request("GET", "/api/worth")[1])["projection"],
+            {"age": "38", "tax": "12", "flex": "guardrails"},
+        )
         self.assertEqual(self.post_to("/api/projection", {"evil": "1"})[0], 400)
         self.assertEqual(self.post_to("/api/projection", {"age": 38})[0], 400)
         self.assertEqual(self.post_to("/api/projection", {"age": "x" * 21})[0], 400)
