@@ -1,9 +1,9 @@
-// Spending per month as columns, stacked by category: the seven with a hue of their own from the
-// bottom, biggest first, and the rest together in grey on top. Hover for the numbers, click a
+// Spending per month as columns, stacked by category (the seven with a hue of their own from the
+// bottom, the rest together in grey on top) or by shared and personal. Hover for the numbers, click a
 // month to look at just that month (click it again to go back).
 
 import { useEffect, useRef, useState } from "react";
-import type { CategoryRow } from "./analytics";
+import type { CategoryRow, MonthRow } from "./analytics";
 import { categoryColor, HUED } from "./CatDot";
 import { categoryLabel, money, moneyCompact, monthLabel, monthName } from "./format";
 
@@ -27,6 +27,14 @@ export function layers(rows: CategoryRow[]): Layer[] {
     out.push({ id: "rest", label, color: "var(--cat-other)", perMonth });
   }
   return out;
+}
+
+/** The layers for a chart split by who it's for: shared at the bottom, personal on top. */
+export function kindLayers(rows: MonthRow[]): Layer[] {
+  return [
+    { id: "shared", label: "Shared", color: "var(--shared)", perMonth: rows.map((r) => r.shared) },
+    { id: "personal", label: "Personal", color: "var(--personal)", perMonth: rows.map((r) => r.personal) },
+  ].filter((l) => l.perMonth.some((c) => c > 0));
 }
 
 /** A round step for about four gridlines: 1, 2, 2.5 or 5 × 10^k. */

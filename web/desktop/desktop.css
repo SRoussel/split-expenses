@@ -51,14 +51,13 @@
   --cat-gift: #d46aa8;
   --cat-other: #9aa09c;
   /* Amounts, light to dark in one neutral grey: the grids. Colour stays with the categories. */
-  --heat-0: #f6f7f7;
-  --heat-1: #eceeed;
-  --heat-2: #dfe3e1;
-  --heat-3: #cdd3d0;
-  --heat-4: #b8c0bc;
-  --heat-5: #a1aba6;
-  --heat-ink: #1d211f; /* 6:1 on the darkest step: every cell keeps the ink */
-  --deep-ink: #ffffff; /* figures on a category's strong colour */
+  /* Figures on a category's strongest shade, where white reads better than the text colour
+     (4.2:1 or more); the rest keep the text colour. */
+  --on-housing: #ffffff;
+  --on-transport: #ffffff;
+  --on-entertainment: #ffffff;
+  --on-health: #ffffff;
+  --on-household: #ffffff;
   color-scheme: light;
 }
 
@@ -101,14 +100,17 @@
     --cat-household: #a87a5a;
     --cat-gift: #d97fb3;
     --cat-other: #6f7a74;
-    --heat-0: #151b18;
-    --heat-1: #1c2420;
-    --heat-2: #25302b;
-    --heat-3: #303d37;
-    --heat-4: #3e4d46;
-    --heat-5: #4f6058;
-    --heat-ink: #e7eeea;
-    --deep-ink: #0b100e; /* dark mode's hues are lifted: dark figures read better */
+    /* Dark mode's hues are lifted: on the strongest shade most take near-black figures. */
+    --on-dining: #0b100e;
+    --on-groceries: #0b100e;
+    --on-entertainment: #0b100e;
+    --on-travel: #0b100e;
+    --on-utilities: #0b100e;
+    --on-transport: #0b100e;
+    --on-health: #0b100e;
+    --on-household: #0b100e;
+    --on-gift: #0b100e;
+    --on-housing: var(--text);
     color-scheme: dark;
   }
 }
@@ -150,14 +152,17 @@
   --cat-household: #a87a5a;
   --cat-gift: #d97fb3;
   --cat-other: #6f7a74;
-  --heat-0: #151b18;
-  --heat-1: #1c2420;
-  --heat-2: #25302b;
-  --heat-3: #303d37;
-  --heat-4: #3e4d46;
-  --heat-5: #4f6058;
-  --heat-ink: #e7eeea;
-  --deep-ink: #0b100e; /* dark mode's hues are lifted: dark figures read better */
+  /* Dark mode's hues are lifted: on the strongest shade most take near-black figures. */
+  --on-dining: #0b100e;
+  --on-groceries: #0b100e;
+  --on-entertainment: #0b100e;
+  --on-travel: #0b100e;
+  --on-utilities: #0b100e;
+  --on-transport: #0b100e;
+  --on-health: #0b100e;
+  --on-household: #0b100e;
+  --on-gift: #0b100e;
+  --on-housing: var(--text);
   color-scheme: dark;
 }
 
@@ -331,6 +336,30 @@ kbd {
 .theme button.on {
   background: var(--panel);
   color: var(--text);
+}
+
+/* Two or three choices side by side, inside a panel. */
+.seg-toggle {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 12.5px;
+}
+.seg-toggle button {
+  border: 0;
+  background: none;
+  padding: 3px 10px;
+  cursor: pointer;
+  color: var(--muted);
+}
+.seg-toggle button + button {
+  border-left: 1px solid var(--line);
+}
+.seg-toggle button.on {
+  background: var(--panel-2);
+  color: var(--text);
+  font-weight: 600;
 }
 
 .main {
@@ -2428,9 +2457,6 @@ dialog.export.wide {
   background: var(--heat, transparent);
   box-shadow: inset 0 0 0 1px var(--panel);
 }
-.cat-months tr td.cell.deep {
-  color: var(--heat-ink);
-}
 .cat-months tr td.cell:hover {
   box-shadow: inset 0 0 0 1px var(--muted);
 }
@@ -2598,16 +2624,13 @@ dialog.export.wide {
   background: var(--heat, transparent);
   box-shadow: inset 0 0 0 1px var(--panel);
 }
-.budgets td.heat.deep {
-  color: var(--deep-ink); /* on the category's own colour at 68% or more */
-}
-.budgets td.heat.deep.dark-ink {
-  color: #1d211f;
-}
 .budgets th.past,
 .budgets td.past {
   min-width: 64px;
 }
 .budgets td:first-child .row-button {
   white-space: nowrap;
+}
+.panel-head .seg-toggle {
+  margin-right: auto; /* beside the heading, the legend to the right */
 }
