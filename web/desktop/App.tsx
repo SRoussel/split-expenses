@@ -1,4 +1,5 @@
-// The desktop page: loads the transactions from split-insights, then the sidebar and whichever view is open.
+// The desktop page: loads the transactions from split-insights, then the sidebar and whichever screen is open:
+// the register (where it opens), the Inbox, Statements, Budget, Reports (tabs of charts) and Net worth.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { monthOf, presetRange, type Filters, type Preset } from "./analytics";
@@ -12,8 +13,11 @@ import FilterBar, { PRESETS } from "./FilterBar";
 import Overview from "./Overview";
 import PricesView from "./PricesView";
 import RecurringView from "./RecurringView";
+import RegisterView from "./RegisterView";
 import ReviewView from "./ReviewView";
-import Sidebar, { type Screen } from "./Sidebar";
+import Sidebar, { isReport, REPORTS, type Screen } from "./Sidebar";
+import StatementsView, { isDue } from "./StatementsView";
+import { todayLocal } from "./format";
 import WorthView from "./WorthView";
 import YearView from "./YearView";
 
@@ -65,7 +69,7 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
 
   // null when the months shown aren't one of the presets (opened from Year in review).
   const [preset, setPreset] = useState<Preset | null>("12m");
-  const [screen, setScreen] = useState<Screen>("overview");
+  const [screen, setScreen] = useState<Screen>("register");
   const [changesMonth, setChangesMonth] = useState<string | null>(null);
   const [budgetsMonth, setBudgetsMonth] = useState<string | null>(null);
   const [f, setF] = useState<Filters>(() => ({
@@ -139,6 +143,15 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
   }, []);
   useEffect(countToGo, [countToGo]);
 
+  // Accounts with a new statement out, for the sidebar; read again when statements are added.
+  const [due, setDue] = useState(0);
+  useEffect(() => {
+    api
+      .getStatements()
+      .then((list) => setDue(list.filter((s) => isDue(s, todayLocal())).length))
+      .catch(() => {});
+  }, [changes]);
+
   /** Read the transactions again, after statements were gone through on the page. */
   const reload = useCallback(() => {
     api
@@ -161,9 +174,9 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
     [txns, f.person, f.kind],
   );
 
-  /** From another view to the overview, showing what was clicked across all time. */
-  function openInOverview(patch: Partial<Filters>) {
-    setScreen("overview");
+  /** From another view to the register, showing what was clicked across all time. */
+  function openInRegister(patch: Partial<Filters>) {
+    setScreen("register");
     const range = {
       ...presetRange("all", first, last),
       ...(patch.from && patch.to ? { from: patch.from, to: patch.to } : {}),
@@ -187,13 +200,28 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
 
   return (
     <div className="shell">
-      <Sidebar data={data} screen={screen} onScreen={setScreen} toGo={toGo} changes={changes} />
+      <Sidebar data={data} screen={screen} onScreen={setScreen} toGo={toGo} due={due} />
 
       <main className="main">
         <div className="sheet">
-          {screen !== "worth" && screen !== "budgets" && screen !== "review" && (
+          {isReport(screen) && (
+            <nav className="tabs" aria-label="Reports">
+              {REPORTS.map((r) => (
+                <button
+                  key={r.id}
+                  className={`tab${screen === r.id ? " on" : ""}`}
+                  aria-pressed={screen === r.id}
+                  onClick={() => setScreen(r.id)}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </nav>
+          )}
+          {(screen === "register" || isReport(screen)) && (
             <FilterBar
-              overview={screen === "overview"}
+              overview={screen === "register" || screen === "where"}
+              categories={screen === "register" ? data.categories : undefined}
               f={f}
               set={set}
               preset={preset}
@@ -210,7 +238,7 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
               income={income}
               month={changesMonth}
               onMonth={setChangesMonth}
-              onOpen={openInOverview}
+              onOpen={openInRegister}
             />
           ) : screen === "budgets" ? (
             <BudgetsView
@@ -220,29 +248,40 @@ function Workspace({ data, onData }: { data: Data; onData: (d: Data) => void }) 
               month={budgetsMonth}
               onMonth={setBudgetsMonth}
               onSave={(budgets) => save(api.saveBudgets(budgets))}
-              onOpen={openInOverview}
+              onOpen={openInRegister}
             />
           ) : screen === "worth" ? (
             <WorthView txns={txns} income={income} />
           ) : screen === "review" ? (
             <ReviewView me={me} onChanged={reload} onExport={() => setExporting(true)} />
+          ) : screen === "statements" ? (
+            <StatementsView data={data} changes={changes} onInbox={() => setScreen("review")} />
           ) : screen === "year" ? (
-            <YearView txns={scoped} income={income} onOpen={openInOverview} />
+            <YearView txns={scoped} income={income} onOpen={openInRegister} />
           ) : screen === "prices" ? (
-            <PricesView txns={scoped} income={income} onOpen={openInOverview} />
+            <PricesView txns={scoped} income={income} onOpen={openInRegister} />
           ) : screen === "recurring" ? (
-            <RecurringView txns={scoped} income={income} today={txns[0].date} onOpen={openInOverview} />
-          ) : (
+            <RecurringView txns={scoped} income={income} today={txns[0].date} onOpen={openInRegister} />
+          ) : screen === "where" ? (
             <Overview
+              txns={txns}
+              income={income}
+              me={me}
+              f={f}
+              set={set}
+              preset={preset}
+              autosByMerchant={autosByMerchant}
+              onRename={rename}
+              onRegister={() => (setScreen("register"), window.scrollTo(0, 0))}
+            />
+          ) : (
+            <RegisterView
               txns={txns}
               income={income}
               me={me}
               allCategories={data.categories}
               f={f}
               set={set}
-              preset={preset}
-              autosByMerchant={autosByMerchant}
-              onRename={rename}
               onAdd={setAdding}
               onClassify={(changes) => save(api.classify(changes))}
               onRemember={(rules) => save(api.remember(rules))}

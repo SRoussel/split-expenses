@@ -882,6 +882,18 @@ export function budgetRows(txns: Txn[], month: string, income: string, budgets: 
     );
 }
 
+/**
+ * How much to emphasise a month's spending in a category, 0 to 5, against what's usual for it
+ * (its budget, or its average month): at or under usual is 0, and it builds as the month runs
+ * over, reaching 5 at double. So a steady category stays quiet however its cents wobble, and
+ * only a month that's really bigger than usual stands out.
+ */
+export function emphasis(cents: number, usual: number): number {
+  if (cents <= 0 || usual <= 0) return 0;
+  const over = cents / usual;
+  return over < 1.1 ? 0 : over < 1.25 ? 1 : over < 1.45 ? 2 : over < 1.7 ? 3 : over < 2 ? 4 : 5;
+}
+
 /** A starting budget from an average: rounded up to the next $10. */
 export const suggestBudget = (average: number) => Math.ceil(Math.max(0, average) / 1000) * 1000;
 

@@ -1,14 +1,12 @@
 // Categories by month: a grid with a row per category and a column per month, so a category's
-// months read across and a month's categories read down. Each cell is shaded by where it sits
-// between its row's smallest and biggest month, so a heavy month stands out in a small category
-// as much as in a big one, and a steady one like rent stays light. The shading is one green in
-// six steps: it shows how much, so it doesn't take the category's own colour.
+// months read across and a month's categories read down. A cell is shaded by how far it ran over
+// that category's average month, so a heavy month stands out in a small category as much as in a
+// big one, and a steady one like rent stays light. The shading is one neutral in six steps: it
+// shows how much, so it doesn't take the category's own colour.
 
 import { categoryLabel, monthLabel, monthName, moneyRound } from "./format";
-import type { CategoryRow } from "./analytics";
+import { emphasis, type CategoryRow } from "./analytics";
 import CatDot from "./CatDot";
-
-const STEPS = 6; // --heat-0 … --heat-5 in desktop.css
 
 const dollars = (cents: number) => (cents < 0 ? "−" : "") + Math.round(Math.abs(cents) / 100).toLocaleString("en-US");
 
@@ -58,10 +56,8 @@ export default function CategoryMonths({
         </thead>
         <tbody>
           {rows.map((r) => {
-            // Shaded from the row's smallest month to its biggest: a steady row (rent) stays light.
-            const spent = r.perMonth.filter((c) => c > 0);
-            const low = Math.min(...spent);
-            const range = Math.max(...spent) - low;
+            // Against the row's average month: a steady row (rent) stays light.
+            const usual = r.total / months.length;
             return (
               <tr key={r.category} className={r.category === category ? "on" : ""}>
                 <th scope="row">
@@ -76,7 +72,7 @@ export default function CategoryMonths({
                 {r.perMonth.map((c, i) => {
                   const m = months[i];
                   const picked = r.category === category && m === month;
-                  const step = range > 0 ? Math.round(((c - low) / range) * (STEPS - 1)) : 0;
+                  const step = emphasis(c, usual);
                   return (
                     <td
                       key={m}

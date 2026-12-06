@@ -34,24 +34,31 @@
   --greenbar: #dcefdc; /* the stripes on Year in review's printout */
   --sans: "Inter", -apple-system, "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
-  /* Category colours (palette B): checked for colour-blind separation and contrast on the
-     sheet. Health, entertainment, gift and other share the grey: past eight, hues blur. */
+  /* Category colours, for the seven biggest categories (HUED in CatDot.tsx), checked in that
+     order for colour-blind separation and contrast on the sheet. No green: that's the accent's.
+     Household, health, gift and other share the grey: past seven, hues blur. */
   --cat-housing: #2b56b8;
-  --cat-groceries: #c4621f;
   --cat-dining: #0f8a72;
-  --cat-household: #b8860b;
-  --cat-travel: #b04a7f;
-  --cat-utilities: #3d7a2f;
+  --cat-groceries: #c4621f;
+  --cat-entertainment: #b04a7f;
+  --cat-travel: #b8860b;
+  --cat-utilities: #2f8fc9;
   --cat-transport: #6247c2;
+  /* The smaller categories, for dots and table rows only (they're named there): charts fold
+     them into Other's grey. */
+  --cat-health: #4f6d7a;
+  --cat-household: #8c5a3c;
+  --cat-gift: #d46aa8;
   --cat-other: #9aa09c;
-  /* Amounts, light to dark in one green: the categories-by-month grid. */
-  --heat-0: #f3f8f5;
-  --heat-1: #dcede4;
-  --heat-2: #bfdccd;
-  --heat-3: #8fc2a8;
-  --heat-4: #559f7f;
-  --heat-5: #2b7d5c;
-  --heat-ink: #ffffff;
+  /* Amounts, light to dark in one neutral grey: the grids. Colour stays with the categories. */
+  --heat-0: #f6f7f7;
+  --heat-1: #eceeed;
+  --heat-2: #dfe3e1;
+  --heat-3: #cdd3d0;
+  --heat-4: #b8c0bc;
+  --heat-5: #a1aba6;
+  --heat-ink: #1d211f; /* 6:1 on the darkest step: every cell keeps the ink */
+  --deep-ink: #ffffff; /* figures on a category's strong colour */
   color-scheme: light;
 }
 
@@ -84,20 +91,24 @@
     --side: #0b100e;
     --greenbar: #1f2b23;
     --cat-housing: #4a78d8;
-    --cat-groceries: #e07a35;
     --cat-dining: #1fa88a;
-    --cat-household: #c08d18;
-    --cat-travel: #d0679c;
-    --cat-utilities: #5a9a46;
+    --cat-groceries: #e07a35;
+    --cat-entertainment: #d0679c;
+    --cat-travel: #c08d18;
+    --cat-utilities: #38a6d6;
     --cat-transport: #8a73e0;
+    --cat-health: #7f98a6;
+    --cat-household: #a87a5a;
+    --cat-gift: #d97fb3;
     --cat-other: #6f7a74;
-    --heat-0: #16221c;
-    --heat-1: #1c3428;
-    --heat-2: #225038;
-    --heat-3: #2a6b4b;
-    --heat-4: #33885f;
-    --heat-5: #3fa874;
+    --heat-0: #151b18;
+    --heat-1: #1c2420;
+    --heat-2: #25302b;
+    --heat-3: #303d37;
+    --heat-4: #3e4d46;
+    --heat-5: #4f6058;
     --heat-ink: #e7eeea;
+    --deep-ink: #0b100e; /* dark mode's hues are lifted: dark figures read better */
     color-scheme: dark;
   }
 }
@@ -129,20 +140,24 @@
   --side: #0b100e;
   --greenbar: #1f2b23;
   --cat-housing: #4a78d8;
-  --cat-groceries: #e07a35;
   --cat-dining: #1fa88a;
-  --cat-household: #c08d18;
-  --cat-travel: #d0679c;
-  --cat-utilities: #5a9a46;
+  --cat-groceries: #e07a35;
+  --cat-entertainment: #d0679c;
+  --cat-travel: #c08d18;
+  --cat-utilities: #38a6d6;
   --cat-transport: #8a73e0;
+  --cat-health: #7f98a6;
+  --cat-household: #a87a5a;
+  --cat-gift: #d97fb3;
   --cat-other: #6f7a74;
-  --heat-0: #16221c;
-  --heat-1: #1c3428;
-  --heat-2: #225038;
-  --heat-3: #2a6b4b;
-  --heat-4: #33885f;
-  --heat-5: #3fa874;
+  --heat-0: #151b18;
+  --heat-1: #1c2420;
+  --heat-2: #25302b;
+  --heat-3: #303d37;
+  --heat-4: #3e4d46;
+  --heat-5: #4f6058;
   --heat-ink: #e7eeea;
+  --deep-ink: #0b100e; /* dark mode's hues are lifted: dark figures read better */
   color-scheme: dark;
 }
 
@@ -597,19 +612,18 @@ kbd {
   transform: none;
 }
 .flow {
-  opacity: 0.82;
-  stroke: var(--panel);
+  stroke: var(--panel); /* a thin gap where bands cross, instead of see-through mixing */
   stroke-width: 1px;
   transition: opacity 0.12s;
 }
 .flow:hover {
-  opacity: 1;
+  opacity: 0.85;
 }
 .flow.faded {
-  opacity: 0.12;
+  opacity: 0.15;
 }
 path.flow.into {
-  fill: var(--line);
+  fill: var(--panel-2);
   opacity: 1;
 }
 path.flow.into.faded {
@@ -630,11 +644,9 @@ path.flow.into.faded {
 .flow-node .bar {
   fill: var(--ink);
 }
-.flow-node .bar.shared {
-  fill: var(--shared);
-}
+.flow-node .bar.shared,
 .flow-node .bar.personal {
-  fill: var(--personal);
+  fill: var(--text-2);
 }
 .flow-node .bar.kept {
   fill: var(--muted);
@@ -2462,4 +2474,140 @@ dialog.export.wide {
   vertical-align: -0.02em;
   background: var(--cat-other);
   flex: none;
+}
+
+/* --- The screens: Register, Inbox, Statements, Budget, Reports --- */
+
+.nav-due {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--more);
+}
+
+/* Reports: one tab per report, above the filters. */
+.tabs {
+  display: flex;
+  gap: 22px;
+  border-bottom: 1px solid var(--line);
+  margin: -6px 0 18px;
+}
+.tab {
+  border: 0;
+  background: none;
+  padding: 10px 2px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13.5px;
+}
+.tab:hover {
+  color: var(--text);
+}
+.tab.on {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--stamp);
+}
+.to-register {
+  margin: 8px 0 0;
+}
+
+/* Statements: each account's past year, a square a month. */
+.statements td {
+  vertical-align: middle;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.statements .strong {
+  font-weight: 600;
+}
+.cov,
+.cov-months {
+  display: inline-grid;
+  grid-template-columns: repeat(12, 18px);
+  gap: 3px;
+}
+.cov-months span {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--muted);
+  text-align: center;
+  overflow: visible;
+  white-space: nowrap;
+}
+.cov-cell {
+  height: 14px;
+  border-radius: 3px;
+  background: var(--panel-2);
+}
+.cov-cell.in,
+.swatch.cov-in {
+  background: var(--stamp);
+}
+.cov-cell.missing,
+.swatch.cov-missing {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--more);
+}
+.cov-cell.due,
+.swatch.cov-due {
+  background: repeating-linear-gradient(135deg, var(--more) 0 2px, transparent 2px 5px);
+  box-shadow: inset 0 0 0 1px var(--more);
+}
+.cov-cell.none {
+  background: var(--panel-2);
+  opacity: 0.6;
+}
+.status {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.status.ok {
+  background: color-mix(in srgb, var(--stamp) 12%, var(--panel));
+  color: var(--stamp);
+}
+.status.due {
+  background: color-mix(in srgb, var(--more) 14%, var(--panel));
+  color: var(--more);
+}
+.status.gap {
+  background: var(--panel-2);
+  color: var(--text-2);
+}
+.sources {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sources li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+/* Budget: the months before, shaded like the categories-by-month grid. */
+.budgets td.heat {
+  background: var(--heat, transparent);
+  box-shadow: inset 0 0 0 1px var(--panel);
+}
+.budgets td.heat.deep {
+  color: var(--deep-ink); /* on the category's own colour at 68% or more */
+}
+.budgets td.heat.deep.dark-ink {
+  color: #1d211f;
+}
+.budgets th.past,
+.budgets td.past {
+  min-width: 64px;
+}
+.budgets td:first-child .row-button {
+  white-space: nowrap;
 }

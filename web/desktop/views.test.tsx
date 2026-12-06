@@ -12,8 +12,12 @@ import MerchantsPanel from "./MerchantsPanel.tsx";
 import Overview from "./Overview.tsx";
 import PricesView from "./PricesView.tsx";
 import RecurringView from "./RecurringView.tsx";
+import RegisterView from "./RegisterView.tsx";
+import { layers } from "./MonthChart.tsx";
 import ReviewView from "./ReviewView.tsx";
 import Sidebar from "./Sidebar.tsx";
+import StatementsView, { coverage, isDue } from "./StatementsView.tsx";
+import type { Statement } from "./api.ts";
 import TransactionsPanel from "./TransactionsPanel.tsx";
 import type { Data, Txn } from "./types.ts";
 import WorthView from "./WorthView.tsx";
@@ -87,22 +91,19 @@ const text = (html: string) =>
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ");
 
-test("the overview says what was spent and lists the merchants", () => {
+test("where it went says what was spent and lists the merchants", () => {
   const html = text(
     renderToString(
       <Overview
         txns={TXNS}
         income={INCOME}
         me="me"
-        allCategories={CATEGORIES}
         f={FILTERS}
         set={noop}
         preset="12m"
         autosByMerchant={autos}
         onRename={save}
-        onAdd={noop}
-        onClassify={save}
-        onRemember={save}
+        onRegister={noop}
       />,
     ),
   );
@@ -111,33 +112,84 @@ test("the overview says what was spent and lists the merchants", () => {
   for (const m of ["Corner Grocer", "Streamy", "Bistro Uno"]) assert.match(html, new RegExp(m));
 });
 
-test("the overview narrowed to a merchant names it", () => {
+test("where it went, narrowed to a merchant, names it", () => {
   const html = text(
     renderToString(
       <Overview
         txns={TXNS}
         income={INCOME}
         me="me"
-        allCategories={CATEGORIES}
         f={{ ...FILTERS, merchant: "Streamy" }}
         set={noop}
         preset="12m"
         autosByMerchant={autos}
         onRename={save}
-        onAdd={noop}
-        onClassify={save}
-        onRemember={save}
+        onRegister={noop}
       />,
     ),
   );
   assert.match(html, /at Streamy/);
 });
 
-test("the sidebar shows the views and where the transactions came from", () => {
-  const html = text(renderToString(<Sidebar data={DATA} screen="overview" onScreen={noop} toGo={3} changes={0} />));
-  assert.match(html, /Where the money goes/);
-  assert.match(html, /Go through statements/);
-  assert.match(html, /48 transactions/);
+test("the sidebar shows the screens, the Inbox count and statements out", () => {
+  const html = text(renderToString(<Sidebar data={DATA} screen="register" onScreen={noop} toGo={3} due={2} />));
+  for (const s of ["Register", "Inbox", "Statements", "Budget", "Reports", "Net worth"])
+    assert.match(html, new RegExp(s));
+  assert.match(html, /Inbox 3/);
+  assert.match(html, /2 out/);
+});
+
+test("the register counts and lists the transactions for the filters", () => {
+  const html = text(
+    renderToString(
+      <RegisterView
+        txns={TXNS}
+        income={INCOME}
+        me="me"
+        allCategories={CATEGORIES}
+        f={{ ...FILTERS, merchant: "Streamy" }}
+        set={noop}
+        onAdd={noop}
+        onClassify={save}
+        onRemember={save}
+      />,
+    ),
+  );
+  assert.match(html, /Streamy/);
+  assert.doesNotMatch(html, /Corner Grocer/, "only the filtered merchant");
+});
+
+const statement = (date: string, dates: string[], kind = "card"): Statement => ({
+  person: "me",
+  ref: "5521",
+  kind,
+  date,
+  file: "visa.pdf",
+  name: "Visa",
+  dates,
+});
+
+test("statement coverage marks the months in, a gap, and the next one out", () => {
+  const months = ["2026-08", "2026-09", "2026-10", "2026-11", "2026-12"];
+  const s = statement("2026-10-28", ["2026-08-28", "2026-10-28"]);
+  assert.deepEqual(coverage(s, months, "2026-12-05"), ["in", "missing", "in", "due", "none"]);
+  assert.ok(isDue(s, "2026-12-05"), "November's is out by December");
+  assert.deepEqual(
+    coverage(s, months, "2026-12-30"),
+    ["in", "missing", "in", "due", "due"],
+    "and December's by the 28th",
+  );
+  assert.ok(!isDue(s, "2026-11-20"), "not before the 28th");
+  assert.deepEqual(coverage(s, months, "2026-11-20"), ["in", "missing", "in", "none", "none"]);
+  const brokerage = statement("2026-09-30", ["2026-09-30"], "investment");
+  assert.ok(!isDue(brokerage, "2026-12-05"), "downloads come whenever you like");
+  assert.deepEqual(coverage(brokerage, months, "2026-12-05"), ["none", "in", "none", "none", "none"]);
+});
+
+test("statements draws before the dates arrive, with where the transactions came from", () => {
+  const html = text(renderToString(<StatementsView data={DATA} changes={0} onInbox={noop} />));
+  assert.match(html, /Reading your statements/);
+  assert.match(html, /Where the transactions come from/);
 });
 
 test("the filter bar offers whose, when there are two of you", () => {
@@ -222,4 +274,29 @@ test("the views that load from split-insights start out waiting", () => {
   // Their fetches run in effects, which don't run here: just check they draw before the answer.
   assert.doesNotThrow(() => renderToString(<WorthView txns={TXNS} income={INCOME} />));
   assert.doesNotThrow(() => renderToString(<ReviewView me="me" onChanged={noop} onExport={noop} />));
+});
+
+test("spending by month stacks the hued categories biggest first, the rest folded in grey", () => {
+  const row = (category: string, perMonth: number[]) => ({
+    category,
+    perMonth,
+    total: perMonth.reduce((a, b) => a + b, 0),
+    count: 1,
+    share: 0,
+  });
+  const got = layers([
+    row("groceries", [300, 200]),
+    row("health", [50, 0]),
+    row("housing", [1000, 1000]),
+    row("gift", [0, 20]),
+  ]);
+  assert.deepEqual(
+    got.map((l) => [l.id, l.label, l.perMonth]),
+    [
+      ["housing", "Housing", [1000, 1000]],
+      ["groceries", "Groceries", [300, 200]],
+      ["rest", "Everything else", [50, 20]],
+    ],
+  );
+  assert.equal(got[2].color, "var(--cat-other)");
 });

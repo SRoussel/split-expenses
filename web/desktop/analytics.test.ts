@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   applyFilters,
   budgetRows,
+  emphasis,
   suggestBudget,
   byCategory,
   byMerchant,
@@ -674,4 +675,20 @@ test("prices: the same places per visit, the latest three months against the sam
   assert.deepEqual([s.earlier, s.recent, s.gap], [["2026-01", "2026-03"], ["2026-08", "2026-10"], 7]);
   assert.equal(Math.round(s.overall! * 100), 10);
   assert.equal(priceChanges(year.slice(0, 2).concat(txn("2026-05-05", 1, "x", "dining")), "income"), null, "too close");
+});
+
+test("a month stands out only as far as it ran over usual", () => {
+  // Utilities: $166, $167, $174 against a $170 month all stay quiet.
+  assert.deepEqual(
+    [16600, 16700, 17400].map((c) => emphasis(c, 17000)),
+    [0, 0, 0],
+  );
+  // Dining at $2,061 against $645 a month is as strong as it gets; under usual is quiet.
+  assert.equal(emphasis(206100, 64500), 5);
+  assert.equal(emphasis(15500, 64500), 0);
+  assert.deepEqual(
+    [12000, 13000, 15000, 17000, 20000].map((c) => emphasis(c, 10000)),
+    [1, 2, 3, 4, 5],
+  );
+  assert.equal(emphasis(5000, 0), 0, "nothing usual to compare with");
 });

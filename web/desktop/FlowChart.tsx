@@ -1,14 +1,13 @@
 // Where the money went, as a flow: money in on the left splits into shared, personal and kept,
 // and shared and personal split into categories on the right. Band widths are amounts. Hover
 // for the numbers; click a category to look at just that one. Bands into a category take its
-// colour; money in is a neutral grey.
+// colour; money in is a neutral grey, and categories without a hue of their own fold together.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Txn } from "./types";
 import { categoryLabel, money, moneyRound, percent } from "./format";
-import { categoryColor } from "./CatDot";
+import { categoryColor, hasHue } from "./CatDot";
 
-const TOP_CATEGORIES = 9; // the rest fold into "Everything else"
 const NODE_W = 10;
 const GAP = 8; // between nodes in a column
 const MIN_SLOT = 20; // room for a label, however small the amount
@@ -37,8 +36,13 @@ export function flows(txns: Txn[], income: string) {
     .map(([category, v]) => ({ category, shared: Math.max(0, v.shared), personal: Math.max(0, v.personal) }))
     .filter((c) => c.shared + c.personal > 0)
     .sort((a, b) => b.shared + b.personal - (a.shared + a.personal) || a.category.localeCompare(b.category));
-  const top = cats.slice(0, TOP_CATEGORIES);
-  const rest = cats.slice(TOP_CATEGORIES);
+  // Only categories with a hue of their own get a band; the grey ones fold into "Everything else".
+  // Mostly-shared categories go first and mostly-personal ones after, so fewer bands cross.
+  const sharedFirst = (c: { shared: number; personal: number }) => (c.shared >= c.personal ? 0 : 1);
+  const top = cats
+    .filter((c) => hasHue(c.category))
+    .sort((a, b) => sharedFirst(a) - sharedFirst(b) || b.shared + b.personal - (a.shared + a.personal));
+  const rest = cats.filter((c) => !hasHue(c.category));
   if (rest.length === 1) top.push(rest[0]);
   else if (rest.length > 1) {
     top.push({

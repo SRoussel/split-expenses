@@ -13,6 +13,8 @@ def latest_statements(root):
     """Each account's newest statement or download: the day it runs to, and its file.
 
     So you know where to pick up next time. Oldest first, which is what's most likely due.
+    `dates` is the day every statement for the account runs to, oldest first, for the
+    Statements screen's month-by-month coverage.
     """
     root = Path(root)
     found, _ = balances.statement_balances(root, ME, desktop_file(root, "statement-balances.json"))
@@ -22,8 +24,10 @@ def latest_statements(root):
         if a.get("match")
     }
     newest: dict[tuple, dict] = {}
+    dates: dict[tuple, set] = {}
     for f in found:
         key = (f["person"], f["ref"])
+        dates.setdefault(key, set()).add(f["date"])
         if key not in newest or f["date"] > newest[key]["date"]:
             newest[key] = f
     out = [
@@ -34,6 +38,7 @@ def latest_statements(root):
             "date": f["date"],
             "file": f["file"],
             "name": names.get(f["ref"]),
+            "dates": sorted(dates[(f["person"], f["ref"])]),
         }
         for f in newest.values()
     ]

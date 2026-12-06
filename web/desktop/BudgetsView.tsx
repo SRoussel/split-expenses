@@ -1,13 +1,24 @@
 // Budgets: a monthly amount per category for the household (shared and personal, both of you),
-// and each month's spending against it. Saved by split-insights in desktop-data/budgets.json.
+// and each month's spending against it, beside the five months before it: shaded in the
+// category's own colour, stronger the further a month ran over its budget (or, without one, its
+// average month). Saved by split-insights in desktop-data/budgets.json.
 
 import { sendBudgets } from "./api";
 import { useEffect, useMemo, useState } from "react";
-import { budgetRows, monthOf, monthRange, shiftMonth, suggestBudget, type BudgetRow, type Filters } from "./analytics";
+import {
+  budgetRows,
+  emphasis,
+  monthOf,
+  monthRange,
+  shiftMonth,
+  suggestBudget,
+  type BudgetRow,
+  type Filters,
+} from "./analytics";
 import { type Txn } from "./types";
 import Lede, { Fig } from "./Lede";
-import { categoryLabel, dayLabel, money, moneyRound, monthName } from "./format";
-import CatDot from "./CatDot";
+import { categoryLabel, dayLabel, money, moneyRound, monthLabel, monthName } from "./format";
+import CatDot, { categoryColor } from "./CatDot";
 
 export default function BudgetsView({
   txns,
@@ -32,6 +43,26 @@ export default function BudgetsView({
   const month = !chosen || chosen > last ? last : chosen < first ? first : chosen;
   const months = useMemo(() => monthRange(first, last).reverse(), [first, last]);
   const rows = useMemo(() => budgetRows(txns, month, income, budgets), [txns, month, income, budgets]);
+  // The five months before this one that the files cover, and each category's spending in them.
+  const past = useMemo(
+    () => monthRange(shiftMonth(month, -5), shiftMonth(month, -1)).filter((m) => m >= first),
+    [month, first],
+  );
+  const pastSpent = useMemo(() => {
+    const out = new Map<string, number[]>();
+    const at = new Map(past.map((m, i) => [m, i]));
+    for (const t of txns) {
+      const i = at.get(monthOf(t.date));
+      if (i === undefined || t.category === income) continue;
+      if (!out.has(t.category))
+        out.set(
+          t.category,
+          past.map(() => 0),
+        );
+      out.get(t.category)![i] += t.cents;
+    }
+    return out;
+  }, [txns, past, income]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
@@ -154,6 +185,11 @@ export default function BudgetsView({
             <thead>
               <tr>
                 <th>Category</th>
+                {past.map((m) => (
+                  <th key={m} className="num past">
+                    {monthLabel(m)}
+                  </th>
+                ))}
                 <th className="num">Budget</th>
                 <th className="num">{name}</th>
                 <th className="num">Left</th>
@@ -166,6 +202,7 @@ export default function BudgetsView({
                 <Row
                   key={r.category}
                   row={r}
+                  past={pastSpent.get(r.category) ?? past.map(() => 0)}
                   busy={busy}
                   onBudget={(cents) => setOne(r.category, cents)}
                   onOpen={() => onOpen({ category: r.category, month })}
@@ -173,7 +210,7 @@ export default function BudgetsView({
               ))}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="empty">
+                  <td colSpan={6 + past.length} className="empty">
                     No spending this past year.
                   </td>
                 </tr>
@@ -182,23 +219,32 @@ export default function BudgetsView({
           </table>
         </div>
         <p className="proj-note muted">
-          Everything the two of you spent, shared and personal, against one budget per category. Budgets are saved in{" "}
-          <code>desktop-data/budgets.json</code>. Clear a budget to stop tracking that category. This page is the one
-          place budgets are set: they go to the phone app with each statement you send or export, or right away with
-          Send budgets to the app (that needs a desktop key).
+          Everything the two of you spent, shared and personal, against one budget per category. The months before are
+          shaded by how far each ran over its budget (or, without one, its average month); hover one for how much.
+          Budgets are saved in <code>desktop-data/budgets.json</code>. Clear a budget to stop tracking that category.
+          This page is the one place budgets are set: they go to the phone app with each statement you send or export,
+          or right away with Send budgets to the app (that needs a desktop key).
         </p>
       </section>
     </>
   );
 }
 
+/** How much of the category's colour each of six steps takes, faint to full. */
+const MIX = [8, 18, 30, 46, 68, 90];
+/** Strong steps take white figures, except on the light hues (Other's grey, travel's gold, gift's pink), which keep dark ones. */
+const lightHue = (category: string) => ["other", "travel", "gift"].includes(category);
+
 function Row({
   row: r,
+  past,
   busy,
   onBudget,
   onOpen,
 }: {
   row: BudgetRow;
+  /** Spent in each of the months before, oldest first. */
+  past: number[];
   busy: boolean;
   onBudget: (cents: number | null) => void;
   onOpen: () => void;
@@ -228,6 +274,25 @@ function Row({
           {categoryLabel(r.category)}
         </button>
       </td>
+      {past.map((c, i) => {
+        const step = emphasis(c, r.budget ?? r.average);
+        return (
+          <td
+            key={i}
+            title={`${moneyRound(c)}: ${usualText(c, r.budget ?? r.average, r.budget !== null)}`}
+            className={`num past heat${c > 0 && step >= 4 ? (lightHue(r.category) ? " deep dark-ink" : " deep") : ""}`}
+            style={
+              c > 0
+                ? ({
+                    "--heat": `color-mix(in srgb, ${categoryColor(r.category)} ${MIX[step]}%, var(--panel))`,
+                  } as React.CSSProperties)
+                : undefined
+            }
+          >
+            {c > 0 ? moneyRound(c) : <span className="muted">–</span>}
+          </td>
+        );
+      })}
       <td className="num">
         <span className="proj-input unit-money budget-input">
           <input
@@ -272,4 +337,12 @@ function Row({
       </td>
     </tr>
   );
+}
+
+/** "58% over budget", "about usual": what a month was against its budget or average. */
+function usualText(cents: number, usual: number, budgeted: boolean): string {
+  if (cents <= 0 || usual <= 0) return "nothing spent";
+  const over = Math.round((cents / usual - 1) * 100);
+  const what = budgeted ? "budget" : "a usual month";
+  return Math.abs(over) < 10 ? `about ${what}` : over > 0 ? `${over}% over ${what}` : `${-over}% under ${what}`;
 }

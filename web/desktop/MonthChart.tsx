@@ -1,13 +1,33 @@
-// Spending per month as columns, shared stacked under personal. Hover for the numbers,
-// click a month to look at just that month (click it again to go back).
+// Spending per month as columns, stacked by category: the seven with a hue of their own from the
+// bottom, biggest first, and the rest together in grey on top. Hover for the numbers, click a
+// month to look at just that month (click it again to go back).
 
 import { useEffect, useRef, useState } from "react";
-import type { MonthRow } from "./analytics";
-import { money, moneyCompact, monthLabel, monthName } from "./format";
+import type { CategoryRow } from "./analytics";
+import { categoryColor, HUED } from "./CatDot";
+import { categoryLabel, money, moneyCompact, monthLabel, monthName } from "./format";
 
 const HEIGHT = 220;
 const PAD = { top: 12, right: 8, bottom: 26, left: 48 };
-const GAP = 2; // surface gap between the two stacked segments
+const GAP = 2; // surface gap between stacked segments
+
+/** One stacked layer: a category with a hue, or everything else. */
+export type Layer = { id: string; label: string; color: string; perMonth: number[] };
+
+/** The layers for a chart, bottom first: hued categories in their fixed order, then the rest folded. */
+export function layers(rows: CategoryRow[]): Layer[] {
+  const out: Layer[] = HUED.flatMap((c) => {
+    const r = rows.find((x) => x.category === c);
+    return r && r.total > 0 ? [{ id: c, label: categoryLabel(c), color: categoryColor(c), perMonth: r.perMonth }] : [];
+  });
+  const rest = rows.filter((r) => !HUED.includes(r.category));
+  if (rest.length) {
+    const perMonth = rest[0].perMonth.map((_, i) => rest.reduce((n, r) => n + r.perMonth[i], 0));
+    const label = rest.length === 1 ? categoryLabel(rest[0].category) : "Everything else";
+    out.push({ id: "rest", label, color: "var(--cat-other)", perMonth });
+  }
+  return out;
+}
 
 /** A round step for about four gridlines: 1, 2, 2.5 or 5 × 10^k. */
 function niceStep(max: number): number {
@@ -26,11 +46,13 @@ function segment(x: number, w: number, bottom: number, top: number, rounded: boo
 }
 
 export default function MonthChart({
-  rows,
+  months,
+  layers: stack,
   selected,
   onSelect,
 }: {
-  rows: MonthRow[];
+  months: string[];
+  layers: Layer[];
   selected: string | null;
   onSelect: (month: string | null) => void;
 }) {
@@ -46,12 +68,13 @@ export default function MonthChart({
     return () => ro.disconnect();
   }, []);
 
-  const peak = Math.max(0, ...rows.map((r) => Math.max(0, r.shared) + Math.max(0, r.personal)));
+  const totals = months.map((_, i) => stack.reduce((n, l) => n + Math.max(0, l.perMonth[i]), 0));
+  const peak = Math.max(0, ...totals);
   const step = niceStep(peak);
   const max = Math.max(step, Math.ceil(peak / step) * step);
   const plotW = width - PAD.left - PAD.right;
   const plotH = HEIGHT - PAD.top - PAD.bottom;
-  const band = plotW / Math.max(1, rows.length);
+  const band = plotW / Math.max(1, months.length);
   const barW = Math.min(24, band * 0.6);
   const y = (v: number) => PAD.top + plotH - (v / max) * plotH;
   const base = y(0);
@@ -59,7 +82,7 @@ export default function MonthChart({
   // With many months, label every other one (always January, so the year change shows).
   const every = band < 34 ? 2 : 1;
 
-  const hovered = hover === null ? null : rows[hover];
+  const hovered = hover;
   const tipLeft = hover === null ? 0 : Math.min(Math.max(PAD.left + band * (hover + 0.5), 90), width - 90);
 
   return (
@@ -73,45 +96,58 @@ export default function MonthChart({
             </text>
           </g>
         ))}
-        {rows.map((r, i) => {
+        {months.map((month, i) => {
           const x = PAD.left + band * i + (band - barW) / 2;
-          const shared = Math.max(0, r.shared);
-          const personal = Math.max(0, r.personal);
-          const sharedTop = y(shared);
-          const personalBottom = shared > 0 ? sharedTop - GAP : base;
-          const personalTop = Math.min(personalBottom, y(shared + personal) - (shared > 0 ? GAP : 0));
-          const dim = selected !== null && selected !== r.month;
-          const showLabel = i % every === 0 || r.month.endsWith("-01");
+          // Each layer sits on the one below, a surface gap between; only the top one is rounded.
+          const values = stack.map((l) => Math.max(0, l.perMonth[i]));
+          const topIndex = values.map((v) => v > 0).lastIndexOf(true);
+          let below = 0;
+          const segs = stack.map((l, k) => {
+            const v = values[k];
+            if (v <= 0) return null;
+            const bottom = below > 0 ? y(below) - GAP : base;
+            below += v;
+            const top = Math.min(bottom, y(below));
+            return (
+              <path
+                key={l.id}
+                className="seg"
+                style={{ fill: l.color }}
+                d={segment(x, barW, bottom, top, k === topIndex)}
+              />
+            );
+          });
+          const dim = selected !== null && selected !== month;
+          const showLabel = i % every === 0 || month.endsWith("-01");
           return (
             <g
-              key={r.month}
-              className={`col${dim ? " dim" : ""}${selected === r.month ? " on" : ""}`}
+              key={month}
+              className={`col${dim ? " dim" : ""}${selected === month ? " on" : ""}`}
               role="button"
               tabIndex={0}
-              aria-pressed={selected === r.month}
-              aria-label={`${monthName(r.month)}: ${money(r.shared + r.personal)} spent`}
+              aria-pressed={selected === month}
+              aria-label={`${monthName(month)}: ${money(totals[i])} spent`}
               onMouseEnter={() => setHover(i)}
               onFocus={() => setHover(i)}
               onBlur={() => setHover(null)}
-              onClick={() => onSelect(selected === r.month ? null : r.month)}
+              onClick={() => onSelect(selected === month ? null : month)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
-                  onSelect(selected === r.month ? null : r.month);
+                  onSelect(selected === month ? null : month);
                 }
               }}
             >
               <rect className="hit" x={PAD.left + band * i} y={PAD.top} width={band} height={plotH} />
-              <path className="seg shared" d={segment(x, barW, base, sharedTop, personal === 0)} />
-              <path className="seg personal" d={segment(x, barW, personalBottom, personalTop, true)} />
+              {segs}
               {showLabel && (
                 <text
-                  className={`axis${r.month.endsWith("-01") ? " year" : ""}`}
+                  className={`axis${month.endsWith("-01") ? " year" : ""}`}
                   x={x + barW / 2}
                   y={HEIGHT - 8}
                   textAnchor="middle"
                 >
-                  {r.month.endsWith("-01") ? r.month.slice(0, 4) : monthLabel(r.month)}
+                  {month.endsWith("-01") ? month.slice(0, 4) : monthLabel(month)}
                 </text>
               )}
             </g>
@@ -119,19 +155,19 @@ export default function MonthChart({
         })}
         <line className="baseline" x1={PAD.left} x2={width - PAD.right} y1={base} y2={base} />
       </svg>
-      {hovered && (
+      {hovered !== null && (
         <div className="tooltip" style={{ left: tipLeft, top: 4 }} role="status">
-          <div className="tip-title">{monthName(hovered.month)}</div>
-          <div className="tip-row">
-            <span className="swatch shared" />
-            Shared <b>{money(hovered.shared)}</b>
-          </div>
-          <div className="tip-row">
-            <span className="swatch personal" />
-            Personal <b>{money(hovered.personal)}</b>
-          </div>
+          <div className="tip-title">{monthName(months[hovered])}</div>
+          {[...stack].reverse().map((l) =>
+            l.perMonth[hovered] ? (
+              <div key={l.id} className="tip-row">
+                <span className="swatch" style={{ background: l.color }} />
+                {l.label} <b>{money(l.perMonth[hovered])}</b>
+              </div>
+            ) : null,
+          )}
           <div className="tip-row total">
-            Total <b>{money(hovered.shared + hovered.personal)}</b>
+            Total <b>{money(totals[hovered])}</b>
           </div>
         </div>
       )}
