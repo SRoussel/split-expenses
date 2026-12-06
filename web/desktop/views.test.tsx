@@ -13,7 +13,8 @@ import Overview from "./Overview.tsx";
 import PricesView from "./PricesView.tsx";
 import RecurringView from "./RecurringView.tsx";
 import RegisterView from "./RegisterView.tsx";
-import { layers } from "./MonthChart.tsx";
+import { kindLayers, layers } from "./MonthChart.tsx";
+import { heatCell } from "./CatDot.tsx";
 import ReviewView from "./ReviewView.tsx";
 import Sidebar from "./Sidebar.tsx";
 import StatementsView, { coverage, isDue } from "./StatementsView.tsx";
@@ -299,4 +300,29 @@ test("spending by month stacks the hued categories biggest first, the rest folde
     ],
   );
   assert.equal(got[2].color, "var(--cat-other)");
+});
+
+test("the month chart stacks shared under personal, leaving out an empty one", () => {
+  const got = kindLayers([
+    { month: "2026-01", shared: 500, personal: 0 },
+    { month: "2026-02", shared: 300, personal: 0 },
+  ]);
+  assert.deepEqual(
+    got.map((l) => [l.id, l.perMonth]),
+    [["shared", [500, 300]]],
+  );
+  assert.equal(
+    kindLayers([{ month: "2026-01", shared: 1, personal: 2 }])
+      .map((l) => l.id)
+      .join(),
+    "shared,personal",
+  );
+});
+
+test("a shaded cell takes its category's colour, with its own figure colour only on the strongest step", () => {
+  const style = (c: string, step: number) => heatCell(c, 500, step) as Record<string, string>;
+  assert.match(style("health", 2)["--heat"], /var\(--cat-health\) 30%/);
+  assert.equal(style("dining", 4).color, undefined);
+  assert.equal(style("dining", 5).color, "var(--on-dining, var(--text))");
+  assert.equal(heatCell("dining", 0, 5), undefined);
 });

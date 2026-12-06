@@ -1,12 +1,12 @@
 // Categories by month: a grid with a row per category and a column per month, so a category's
 // months read across and a month's categories read down. A cell is shaded by how far it ran over
 // that category's average month, so a heavy month stands out in a small category as much as in a
-// big one, and a steady one like rent stays light. The shading is one neutral in six steps: it
-// shows how much, so it doesn't take the category's own colour.
+// big one, and a steady one like rent stays light. The shading is the category's own colour, as
+// on the Budget page, so a row reads as one thing.
 
 import { categoryLabel, monthLabel, monthName, moneyRound } from "./format";
 import { emphasis, type CategoryRow } from "./analytics";
-import CatDot from "./CatDot";
+import CatDot, { heatCell } from "./CatDot";
 
 const dollars = (cents: number) => (cents < 0 ? "−" : "") + Math.round(Math.abs(cents) / 100).toLocaleString("en-US");
 
@@ -72,12 +72,12 @@ export default function CategoryMonths({
                 {r.perMonth.map((c, i) => {
                   const m = months[i];
                   const picked = r.category === category && m === month;
-                  const step = emphasis(c, usual);
+                  const style = heatCell(r.category, c, emphasis(c, usual));
                   return (
                     <td
                       key={m}
-                      className={`num cell${c ? "" : " zero"}${c > 0 && step >= 4 ? " deep" : ""}${m === month ? " col-on" : ""}${picked ? " picked" : ""}`}
-                      style={c > 0 ? ({ "--heat": `var(--heat-${step})` } as React.CSSProperties) : undefined}
+                      className={`num cell${c ? "" : " zero"}${m === month ? " col-on" : ""}${picked ? " picked" : ""}`}
+                      style={style}
                       title={`${categoryLabel(r.category)}, ${monthName(m)}: ${moneyRound(c)}`}
                       onClick={() => onPick(picked ? null : r.category, picked ? null : m)}
                     >

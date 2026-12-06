@@ -1,11 +1,12 @@
 // Reports, Where it went: the charts for the months, person and type picked in the filters.
 // Clicking a month, category or merchant narrows everything; the transactions are in the register.
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   applyFilters,
   byCategory,
   byMerchant,
+  byMonth,
   change,
   monthOf,
   monthRange,
@@ -21,7 +22,7 @@ import CategoryMonths from "./CategoryMonths";
 import FlowChart from "./FlowChart";
 import Lede, { Fig } from "./Lede";
 import MerchantsPanel from "./MerchantsPanel";
-import MonthChart, { layers } from "./MonthChart";
+import MonthChart, { kindLayers, layers } from "./MonthChart";
 import FilterChips from "./FilterChips";
 
 /** "Where it went": the filtered months, categories and merchants. */
@@ -57,10 +58,14 @@ export default function Overview({
     return prev.from < first ? null : totals(applyFilters(txns, prev), income);
   }, [txns, f, income, first]);
   const delta = (key: "spent" | "shared" | "personal" | "income") => (before ? change(now[key], before[key]) : null);
-  const monthLayers = useMemo(
-    () => layers(byCategory(applyFilters(txns, f, "month"), months, income)),
-    [txns, f, months, income],
-  );
+  // The month chart stacks by category, or by shared and personal.
+  const [stackBy, setStackBy] = useState<"category" | "kind">("category");
+  const monthLayers = useMemo(() => {
+    const inRange = applyFilters(txns, f, "month");
+    return stackBy === "kind"
+      ? kindLayers(byMonth(inRange, months, income))
+      : layers(byCategory(inRange, months, income));
+  }, [txns, f, months, income, stackBy]);
   const categories = useMemo(
     () => byCategory(applyFilters(txns, f, "category"), months, income),
     [txns, f, months, income],
@@ -122,6 +127,23 @@ export default function Overview({
       <section className="panel">
         <div className="panel-head">
           <h2>{what} by month</h2>
+          <div className="seg-toggle" role="group" aria-label="Stack the months by">
+            {(
+              [
+                ["category", "By category"],
+                ["kind", "Shared and personal"],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                className={stackBy === k ? "on" : ""}
+                aria-pressed={stackBy === k}
+                onClick={() => setStackBy(k)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <div className="legend">
             {[...monthLayers].reverse().map((l) => (
               <span key={l.id}>
@@ -148,7 +170,7 @@ export default function Overview({
         <div className="panel-head">
           <h2>Categories by month</h2>
           <span className="muted">
-            dollars; darker is further over that category's average month. Click one to see its transactions
+            dollars; a stronger colour is further over that category's average month. Click one to see its transactions
           </span>
         </div>
         <CategoryMonths
