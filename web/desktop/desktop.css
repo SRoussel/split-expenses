@@ -2304,6 +2304,114 @@ dialog.export.wide {
   margin-top: 4px;
 }
 
+/* What matters most: milestones, the levers each way, and the odds by retirement age and spending.
+   Better is blue and worse is red (--less and --more's pair, safe for colour-blind readers). */
+.matters {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.matters h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.matters h4 {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.matters h4 .muted {
+  font-weight: 400;
+}
+.milestones {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px 24px;
+  margin: 4px 0 0;
+}
+.milestones dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.milestones dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.milestones dd b {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.tornado {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(150px, 1fr);
+  row-gap: 6px;
+  font-size: 12.5px;
+}
+.tornado-row {
+  display: contents;
+}
+.tornado-text {
+  align-self: center;
+  color: var(--text-2);
+}
+.tornado-text.left {
+  text-align: right;
+  padding-right: 10px;
+}
+.tornado-text.right {
+  padding-left: 10px;
+}
+.tornado-half {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.tornado-half.left {
+  flex-direction: row-reverse;
+  border-right: 1px solid var(--axis);
+}
+.tornado-bar {
+  height: 14px;
+  min-width: 2px;
+}
+.tornado-bar.loss {
+  background: var(--more);
+  border-radius: 3px 0 0 3px;
+}
+.tornado-bar.gain {
+  background: var(--less);
+  border-radius: 0 3px 3px 0;
+}
+.tornado-figure {
+  white-space: nowrap;
+  color: var(--text);
+}
+.odds-grid th,
+.odds-grid td {
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+.odds-grid tbody td {
+  box-shadow: inset 0 0 0 1px var(--panel);
+  color: var(--text);
+}
+.odds-grid tbody td.ok {
+  font-weight: 700;
+}
+.odds-grid tbody td.mine {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.odds-grid th.on {
+  color: var(--text);
+  font-weight: 700;
+}
+
 /* What if: a purchase or a monthly cost, against the projection. */
 .whatif {
   margin-top: 16px;

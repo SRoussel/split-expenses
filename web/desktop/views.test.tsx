@@ -15,6 +15,7 @@ import RecurringView from "./RecurringView.tsx";
 import RegisterView from "./RegisterView.tsx";
 import { kindLayers, layers } from "./MonthChart.tsx";
 import { heatCell } from "./CatDot.tsx";
+import { gridSpends, shortOdds } from "./WhatMatters.tsx";
 import ReviewView from "./ReviewView.tsx";
 import Sidebar from "./Sidebar.tsx";
 import StatementsView, { coverage, isDue } from "./StatementsView.tsx";
@@ -325,4 +326,22 @@ test("a shaded cell takes its category's colour, with its own figure colour only
   assert.equal(style("dining", 4).color, undefined);
   assert.equal(style("dining", 5).color, "var(--on-dining, var(--text))");
   assert.equal(heatCell("dining", 0, 5), undefined);
+});
+
+test("the odds grid's spending rows hold your own, span the safe amount, most first", () => {
+  const rows = gridSpends(4_500_00, 6_300_00);
+  assert.ok(rows.includes(4_500_00));
+  assert.deepEqual(
+    rows,
+    [...rows].sort((a, b) => b - a),
+  );
+  assert.ok(rows[0] > 6_300_00 && rows[rows.length - 1] < 4_500_00);
+  assert.equal(new Set(rows).size, rows.length);
+});
+
+test("odds in a cell never round up past 9 in 10", () => {
+  assert.equal(shortOdds(0.88), "8 in 10");
+  assert.equal(shortOdds(0.9), "9 in 10");
+  assert.equal(shortOdds(0.96), "19 in 20");
+  assert.equal(shortOdds(0.999), "99+ in 100");
 });

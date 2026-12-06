@@ -266,3 +266,147 @@ export function whatIf(p: Plan, c: Change, before?: Projection, base?: number, r
     retireLater,
   };
 }
+
+// ---------------------------------------------------------------- what matters most
+// The same draws as everything above (seed 1), so two plans compared here differ only by what
+// changed in them, not by luck.
+
+/** The share of futures where the money lasts, with fewer runs for the many tries below. */
+export function lastsShare(p: Plan, runs = 1000, seed = 1): number {
+  return runAll(p, runs, seed).lasted / runs;
+}
+
+/** The earliest age you could retire with the money lasting in `target` of futures; null if none before `endAge`. */
+export function earliestRetirement(p: Plan, target = 0.9, runs = 1000): number | null {
+  for (let a = p.age; a < p.endAge; a++) if (lastsShare({ ...p, retireAge: a }, runs) >= target) return a;
+  return null;
+}
+
+/** The least `start` (to the $100) for which the plan lasts in `target` of futures. */
+function leastStart(p: Plan, target: number, runs: number): number {
+  const ok = (start: number) => lastsShare({ ...p, start }, runs) >= target;
+  if (ok(0)) return 0;
+  let lo = 0;
+  let hi = Math.max(100_000_00, p.spendMonthly * 12 * 25);
+  while (!ok(hi) && hi < 1e13) hi *= 2;
+  for (let i = 0; i < 40 && hi - lo > 100_00; i++) {
+    const m = (lo + hi) / 2;
+    if (ok(m)) hi = m;
+    else lo = m;
+  }
+  return Math.ceil(hi / 100_00) * 100_00;
+}
+
+/**
+ * Enough to retire: what you'd need on the day you retire, with no more saving, for the money
+ * to last in `target` of futures. The usual "25 times a year's spending" is a rough version of this.
+ */
+export function enoughAtRetirement(p: Plan, target = 0.9, runs = 1000): number {
+  return leastStart({ ...p, age: p.retireAge }, target, runs);
+}
+
+/** Coasting: what you'd need today to stop saving now and still retire when planned, in `target` of futures. */
+export function coastNumber(p: Plan, target = 0.9, runs = 1000): number {
+  return leastStart({ ...p, saveMonthly: 0 }, target, runs);
+}
+
+/** One thing you could change, both ways, and what each does to what you could spend a month in retirement. */
+export interface Lever {
+  id: string;
+  /** Each end: what it is in words, and the change in what you could spend a month (cents; negative is less). */
+  worse: { text: string; change: number };
+  better: { text: string; change: number };
+}
+
+const dollars = (cents: number) => `$${Math.round(cents / 100).toLocaleString("en-US")}`;
+
+type Variant = [string, Plan];
+
+/** The plan's two variants for each lever that applies to it. */
+export function leverPlans(p: Plan): { id: string; a: Variant; b: Variant }[] {
+  const out: { id: string; a: Variant; b: Variant }[] = [];
+  if (p.retireAge > p.age) {
+    const sooner = Math.max(p.age, p.retireAge - 2);
+    const later = Math.min(p.endAge - 1, p.retireAge + 2);
+    if (sooner < p.retireAge && later > p.retireAge)
+      out.push({
+        id: "retire",
+        a: [`Retire at ${sooner}`, { ...p, retireAge: sooner }],
+        b: [`Retire at ${later}`, { ...p, retireAge: later }],
+      });
+    const less = Math.min(500_00, Math.max(0, p.saveMonthly));
+    out.push({
+      id: "save",
+      a: [
+        less > 0 ? `Save ${dollars(less)} a month less` : "Save nothing",
+        { ...p, saveMonthly: p.saveMonthly - less },
+      ],
+      b: ["Save $500 a month more", { ...p, saveMonthly: p.saveMonthly + 500_00 }],
+    });
+  }
+  const stocks = (d: number): Plan => ({
+    ...p,
+    stockShare: Math.min(1, Math.max(0, p.stockShare + d)),
+    stockLater: Math.min(1, Math.max(0, p.stockLater + d)),
+  });
+  out.push({
+    id: "stocks",
+    a: ["10 points less in stocks", stocks(-0.1)],
+    b: ["10 points more in stocks", stocks(0.1)],
+  });
+  out.push(
+    p.market === "history"
+      ? {
+          id: "markets",
+          a: ["Stocks do 1% a year worse", { ...p, historyCut: p.historyCut + 0.01 }],
+          b: ["Stocks do 1% a year better", { ...p, historyCut: p.historyCut - 0.01 }],
+        }
+      : {
+          id: "markets",
+          a: ["Stocks do 1% a year worse", { ...p, stockReturn: p.stockReturn - 0.01 }],
+          b: ["Stocks do 1% a year better", { ...p, stockReturn: p.stockReturn + 0.01 }],
+        },
+  );
+  const shorter = Math.max(p.retireAge + 1, p.endAge - 5);
+  out.push({
+    id: "end",
+    a: [`Make it last to ${p.endAge + 5}`, { ...p, endAge: p.endAge + 5 }],
+    b: [`Make it last to ${shorter}`, { ...p, endAge: shorter }],
+  });
+  if (p.otherIncomeMonthly > 0)
+    out.push({
+      id: "other",
+      a: ["Social Security 20% lower", { ...p, otherIncomeMonthly: p.otherIncomeMonthly * 0.8 }],
+      b: ["Social Security 20% higher", { ...p, otherIncomeMonthly: p.otherIncomeMonthly * 1.2 }],
+    });
+  if (p.taxRate > 0 && p.pretaxShare > 0)
+    out.push({
+      id: "tax",
+      a: ["Tax 5 points higher", { ...p, taxRate: Math.min(0.9, p.taxRate + 0.05) }],
+      b: ["Tax 5 points lower", { ...p, taxRate: Math.max(0, p.taxRate - 0.05) }],
+    });
+  return out;
+}
+
+/**
+ * How much each lever moves what you could spend a month (keeping 9 in 10 odds), biggest swing
+ * first. Which end is worse is worked out, not assumed: more in stocks can do worse.
+ */
+export function levers(p: Plan, base?: number, runs = 1000): Lever[] {
+  const b0 = base ?? sustainableSpend(p, 0.9, runs);
+  return leverPlans(p)
+    .map(({ id, a, b }) => {
+      const ends = [a, b]
+        .map(([text, plan]) => ({ text, change: sustainableSpend(plan, 0.9, runs) - b0 }))
+        .sort((x, y) => x.change - y.change);
+      return { id, worse: ends[0], better: ends[1] };
+    })
+    .sort((x, y) => y.better.change - y.worse.change - (x.better.change - x.worse.change));
+}
+
+/** The odds the money lasts for each retirement age (columns) and monthly spending (rows). */
+export function oddsGrid(p: Plan, retireAges: number[], spends: number[], runs = 500): number[][] {
+  return spends.map((spendMonthly) =>
+    retireAges.map((retireAge) => lastsShare({ ...p, retireAge, spendMonthly }, runs)),
+  );
+}
