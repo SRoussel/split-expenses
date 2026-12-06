@@ -229,7 +229,7 @@ export default function LedgerScreen({
   return (
     <main className={tab === "ledger" || tab === "home" ? "with-bar" : ""}>
       <header className="masthead">
-        <h1>SPLIT</h1>
+        <h1>Split</h1>
         <p>
           {me && partner ? `${me.display_name} & ${partner.display_name}` : (me?.display_name ?? "")} ·{" "}
           {headerDateFmt.format(new Date())}
