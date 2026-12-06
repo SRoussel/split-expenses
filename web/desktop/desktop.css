@@ -2567,6 +2567,11 @@ dialog.export.wide {
   background: var(--heat, transparent);
   box-shadow: inset 0 0 0 1px var(--panel);
 }
+/* A hovered row keeps its shading: the row's hover fill would hide the strongest cells'
+   figures, which are coloured for the shade (dark on dark, in dark mode). */
+.cat-months tr:hover td.cell {
+  background: var(--heat, var(--panel-2));
+}
 .cat-months tr td.cell:hover {
   box-shadow: inset 0 0 0 1px var(--muted);
 }
@@ -2733,6 +2738,9 @@ dialog.export.wide {
 .budgets td.heat {
   background: var(--heat, transparent);
   box-shadow: inset 0 0 0 1px var(--panel);
+}
+.budgets tr:hover td.heat {
+  background: var(--heat, var(--panel-2));
 }
 .budgets th.past,
 .budgets td.past {
