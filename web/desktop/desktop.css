@@ -1,100 +1,148 @@
-/* Split Insights: the desktop page, in Split's own look. The phone app is a till receipt;
-   this is the same paper grown into an accountant's ledger: a sheet on the grey roll, ink
-   figures in mono on ruled lines, one green stamp for what you act on, and a sentence at
-   the top of each screen instead of rows of tiles. Year in review prints like an old
-   green-bar computer report. Colour is kept for data. */
+/* Split Insights: Ledger's colours set in Inter. White sheets on a cool grey ground, ink
+   figures with aligned digits, one deep green for what you act on and for money in, and a
+   sentence at the top of each screen instead of rows of tiles. Each spending category has a
+   colour of its own (--cat-*), used for its dot, its chart marks and nothing else; amounts
+   are shaded in one green from light to dark. Year in review still prints like an old
+   green-bar computer report, in mono. */
 
 :root {
-  --plane: #e2e6e3; /* the roll the paper comes off */
-  --panel: #fcfdfc; /* paper */
-  --panel-2: #eef1ef; /* pressed rows, the selected line */
-  --line: #d3dad6; /* ruled lines */
+  --plane: #f1f3f2; /* the ground the sheets sit on */
+  --panel: #ffffff; /* the sheet */
+  --panel-2: #e4ebe7; /* pressed rows, the selected line */
+  --line: #e1e5e2; /* ruled lines */
   --axis: #9aa39e;
-  --ink: #1b221e;
-  --text: #1b221e;
-  --text-2: #3d4742;
-  --muted: #5f6964; /* 5:1 on paper */
-  --stamp: #1f7a5a; /* Split's green: actions and the selected thing */
-  --stamp-ink: #fcfdfc;
-  --shared: #1f7a5a;
+  --ink: #1d211f;
+  --text: #1d211f;
+  --text-2: #3d4440;
+  --muted: #5f6862; /* 5.6:1 on the sheet */
+  --stamp: #1b6b4f; /* Ledger green: actions, money in, the selected thing */
+  --stamp-ink: #ffffff;
+  --shared: #1b6b4f;
   --personal: #8fbfa9; /* lighter than shared, so the two differ in lightness too */
   --bar: #c5cdc8;
-  --bar-on: #1f7a5a;
-  --credit: #1b7149;
-  --more: #b3402f; /* spent more than usual (diverging: red) */
+  --bar-on: #1b6b4f;
+  --credit: #1b6b4f;
+  --more: #b4462c; /* spent more than usual (diverging: red) */
   --less: #2a6fc4; /* spent less (diverging: blue) */
   --g-cash: #1baf7a;
   --g-invested: #6250d6;
   --g-retirement: #eda100;
   --g-property: #e87ba4;
   --g-debt: #9a9ea6;
-  --focus: #1f7a5a;
-  --side: #e2e6e3;
+  --focus: #1b6b4f;
+  --side: #f5f6f5;
   --greenbar: #dcefdc; /* the stripes on Year in review's printout */
-  --sans: "IBM Plex Sans", -apple-system, "Segoe UI", sans-serif;
+  --sans: "Inter", -apple-system, "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
-  --serif: "IBM Plex Serif", Georgia, serif;
+  /* Category colours (palette B): checked for colour-blind separation and contrast on the
+     sheet. Health, entertainment, gift and other share the grey: past eight, hues blur. */
+  --cat-housing: #2b56b8;
+  --cat-groceries: #c4621f;
+  --cat-dining: #0f8a72;
+  --cat-household: #b8860b;
+  --cat-travel: #b04a7f;
+  --cat-utilities: #3d7a2f;
+  --cat-transport: #6247c2;
+  --cat-other: #9aa09c;
+  /* Amounts, light to dark in one green: the categories-by-month grid. */
+  --heat-0: #f3f8f5;
+  --heat-1: #dcede4;
+  --heat-2: #bfdccd;
+  --heat-3: #8fc2a8;
+  --heat-4: #559f7f;
+  --heat-5: #2b7d5c;
+  --heat-ink: #ffffff;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --plane: #0c0f0e;
-    --panel: #191d1b;
-    --panel-2: #232926;
-    --line: #333b37;
+    --plane: #0b100e;
+    --panel: #111714;
+    --panel-2: #1c2a23;
+    --line: #24302a;
     --axis: #4a534f;
-    --ink: #e5eae7;
-    --text: #e5eae7;
+    --ink: #e7eeea;
+    --text: #e7eeea;
     --text-2: #c2cac6;
-    --muted: #9ba6a1;
-    --stamp: #4fc295;
-    --stamp-ink: #08130e;
-    --shared: #4fc295;
+    --muted: #93a39a;
+    --stamp: #3fbf8f;
+    --stamp-ink: #08201a;
+    --shared: #3fbf8f;
     --personal: #2e7258;
     --bar: #3a433f;
-    --bar-on: #4fc295;
-    --credit: #5fcb97;
-    --more: #f28b7c;
+    --bar-on: #3fbf8f;
+    --credit: #3fbf8f;
+    --more: #ff7a59;
     --less: #6aa8f0;
     --g-cash: #199e70;
     --g-invested: #9085e9;
     --g-retirement: #c98500;
     --g-property: #d55181;
     --g-debt: #6b7079;
-    --focus: #4fc295;
-    --side: #0c0f0e;
+    --focus: #3fbf8f;
+    --side: #0b100e;
     --greenbar: #1f2b23;
+    --cat-housing: #4a78d8;
+    --cat-groceries: #e07a35;
+    --cat-dining: #1fa88a;
+    --cat-household: #c08d18;
+    --cat-travel: #d0679c;
+    --cat-utilities: #5a9a46;
+    --cat-transport: #8a73e0;
+    --cat-other: #6f7a74;
+    --heat-0: #16221c;
+    --heat-1: #1c3428;
+    --heat-2: #225038;
+    --heat-3: #2a6b4b;
+    --heat-4: #33885f;
+    --heat-5: #3fa874;
+    --heat-ink: #e7eeea;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --plane: #0c0f0e;
-  --panel: #191d1b;
-  --panel-2: #232926;
-  --line: #333b37;
+  --plane: #0b100e;
+  --panel: #111714;
+  --panel-2: #1c2a23;
+  --line: #24302a;
   --axis: #4a534f;
-  --ink: #e5eae7;
-  --text: #e5eae7;
+  --ink: #e7eeea;
+  --text: #e7eeea;
   --text-2: #c2cac6;
-  --muted: #9ba6a1;
-  --stamp: #4fc295;
-  --stamp-ink: #08130e;
-  --shared: #4fc295;
+  --muted: #93a39a;
+  --stamp: #3fbf8f;
+  --stamp-ink: #08201a;
+  --shared: #3fbf8f;
   --personal: #2e7258;
   --bar: #3a433f;
-  --bar-on: #4fc295;
-  --credit: #5fcb97;
-  --more: #f28b7c;
+  --bar-on: #3fbf8f;
+  --credit: #3fbf8f;
+  --more: #ff7a59;
   --less: #6aa8f0;
   --g-cash: #199e70;
   --g-invested: #9085e9;
   --g-retirement: #c98500;
   --g-property: #d55181;
   --g-debt: #6b7079;
-  --focus: #4fc295;
-  --side: #0c0f0e;
+  --focus: #3fbf8f;
+  --side: #0b100e;
   --greenbar: #1f2b23;
+  --cat-housing: #4a78d8;
+  --cat-groceries: #e07a35;
+  --cat-dining: #1fa88a;
+  --cat-household: #c08d18;
+  --cat-travel: #d0679c;
+  --cat-utilities: #5a9a46;
+  --cat-transport: #8a73e0;
+  --cat-other: #6f7a74;
+  --heat-0: #16221c;
+  --heat-1: #1c3428;
+  --heat-2: #225038;
+  --heat-3: #2a6b4b;
+  --heat-4: #33885f;
+  --heat-5: #3fa874;
+  --heat-ink: #e7eeea;
   color-scheme: dark;
 }
 
@@ -107,6 +155,8 @@ body {
   background: var(--plane);
   color: var(--text);
   font: 13px/1.45 var(--sans);
+  font-feature-settings: "cv11"; /* Inter's single-storey a reads closer to the ledger */
+  font-variant-numeric: tabular-nums; /* figures line up in columns */
 }
 button {
   font: inherit;
@@ -194,9 +244,8 @@ kbd {
   gap: 1px;
 }
 .nav-title {
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 11.5px;
+  font-weight: 500;
   color: var(--muted);
   padding: 0 8px 4px;
 }
@@ -548,14 +597,23 @@ kbd {
   transform: none;
 }
 .flow {
-  opacity: 0.32;
+  opacity: 0.82;
+  stroke: var(--panel);
+  stroke-width: 1px;
   transition: opacity 0.12s;
 }
 .flow:hover {
-  opacity: 0.55;
+  opacity: 1;
 }
 .flow.faded {
-  opacity: 0.08;
+  opacity: 0.12;
+}
+path.flow.into {
+  fill: var(--line);
+  opacity: 1;
+}
+path.flow.into.faded {
+  opacity: 0.35;
 }
 .flow.shared {
   fill: var(--shared);
@@ -648,9 +706,7 @@ kbd {
   min-width: 0;
 }
 .proj-inputs legend {
-  font: 500 11px var(--mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font: 500 11.5px var(--sans);
   color: var(--muted);
   margin-bottom: 4px;
 }
@@ -891,10 +947,8 @@ kbd {
 }
 .grid-table th {
   text-align: left;
-  font-weight: 400;
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-weight: 500;
+  font-size: 11.5px;
   color: var(--muted);
   padding: 4px 8px;
   border-bottom: 1px solid var(--line);
@@ -909,7 +963,7 @@ kbd {
 }
 .grid-table .num {
   text-align: right;
-  font-family: var(--mono);
+  font-family: var(--sans);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -1576,7 +1630,7 @@ tr.closed td {
 .balances input {
   width: 140px;
   text-align: right;
-  font-family: var(--mono);
+  font-family: var(--sans);
 }
 .balances input[aria-invalid="true"] {
   border-color: var(--more);
@@ -1639,8 +1693,8 @@ body {
   gap: 28px;
 }
 .brand {
-  font: 600 15px var(--mono);
-  letter-spacing: 0.18em;
+  font: 700 16px var(--sans);
+  letter-spacing: -0.01em;
   gap: 10px;
   padding: 0 8px;
 }
@@ -1653,9 +1707,8 @@ body {
   color: var(--stamp);
   display: grid;
   place-items: center;
-  font: 600 12px var(--mono);
+  font: 700 12px var(--sans);
   letter-spacing: 0;
-  transform: rotate(-8deg);
 }
 .nav-item {
   border-radius: 0;
@@ -1673,7 +1726,7 @@ body {
   border-left-color: var(--stamp);
 }
 .side-foot {
-  font-family: var(--mono);
+  font-family: var(--sans);
   font-size: 11px;
 }
 .theme {
@@ -1716,9 +1769,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font: 500 11px var(--mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font: 500 11.5px var(--sans);
   color: var(--muted);
 }
 .filterbar select,
@@ -1758,7 +1809,7 @@ body {
 }
 .chips .chip {
   border-radius: 0;
-  font-family: var(--mono);
+  font-family: var(--sans);
   font-size: 12px;
 }
 
@@ -1781,18 +1832,16 @@ body {
 }
 .eyebrow {
   margin: 0;
-  font: 500 12px var(--mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font: 500 12.5px var(--sans);
   color: var(--muted);
 }
 .lede h1 {
   margin: 0;
-  font: 500 32px/1.25 var(--serif);
+  font: 700 30px/1.25 var(--sans);
   text-wrap: balance;
 }
 .lede .fig {
-  font-family: var(--mono);
+  font-family: var(--sans);
   font-weight: 500;
   font-size: 0.92em;
 }
@@ -1801,7 +1850,7 @@ body {
 }
 .stats {
   margin: 0;
-  font: 13px/1.7 var(--mono);
+  font: 13px/1.7 var(--sans);
   color: var(--muted);
 }
 
@@ -1818,15 +1867,14 @@ body {
 }
 .panel-head h2,
 .panel h2 {
-  font: 600 12px var(--mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font: 700 15px var(--sans);
+  letter-spacing: -0.01em;
 }
 .split {
   gap: 40px;
 }
 .legend {
-  font-family: var(--mono);
+  font-family: var(--sans);
 }
 .swatch {
   border-radius: 0;
@@ -1836,7 +1884,7 @@ body {
 }
 .tooltip {
   border-radius: 0;
-  font-family: var(--mono);
+  font-family: var(--sans);
 }
 
 /* --- Ledger lines with dotted leaders --- */
@@ -1886,13 +1934,13 @@ ul.ledger {
   transform: translateY(-4px);
 }
 .ledger-meta {
-  font: 12px var(--mono);
+  font: 12px var(--sans);
   color: var(--muted);
 }
 .ledger-amount {
   min-width: 88px;
   text-align: right;
-  font: 14px var(--mono);
+  font: 500 14px var(--sans);
   font-variant-numeric: tabular-nums;
 }
 .ledger-total {
@@ -1901,19 +1949,18 @@ ul.ledger {
   border-top: 1px solid var(--ink);
   margin-top: 4px;
   padding-top: 8px;
-  font: 600 14px var(--mono);
-  text-transform: uppercase;
+  font: 700 14px var(--sans);
 }
 
 /* --- Tables as ruled ledger pages --- */
 
 .grid-table th {
-  font: 500 11px var(--mono);
-  letter-spacing: 0.08em;
+  font: 500 11.5px var(--sans);
+  color: var(--muted);
   border-bottom: 1px solid var(--ink);
 }
 .grid-table th.num {
-  font: 500 11px var(--mono);
+  font: 500 11.5px var(--sans);
 }
 .grid-table td {
   border-bottom: 1px dashed var(--line);
@@ -1959,9 +2006,8 @@ dialog.export {
   border-radius: 0;
 }
 .export-head h2 {
-  font: 600 13px var(--mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font: 700 15px var(--sans);
+  letter-spacing: -0.01em;
 }
 .seg,
 .field input,
@@ -2039,7 +2085,7 @@ ul.bars {
   border: 0;
   background: none;
   padding: 0;
-  font: 14px/24px var(--mono);
+  font: 14px/24px var(--sans);
   color: var(--text);
   cursor: pointer;
   text-align: left;
@@ -2050,7 +2096,6 @@ ul.bars {
 }
 .bar-label {
   flex: 0 0 150px;
-  text-transform: uppercase;
 }
 .bar-ink {
   flex: 1 1 auto;
@@ -2118,7 +2163,7 @@ ul.bars {
   font-size: 13px;
 }
 .mix-total {
-  font-family: var(--mono);
+  font-family: var(--sans);
   font-size: 12px;
   color: var(--muted);
   text-align: right;
@@ -2161,7 +2206,7 @@ ul.bars {
 }
 .mix-readout {
   margin-left: auto;
-  font-family: var(--mono);
+  font-family: var(--sans);
   color: var(--text);
 }
 .target {
@@ -2248,9 +2293,7 @@ dialog.export.wide {
 /* What things cost */
 .sub-head {
   margin: 18px 0 4px;
-  font: 600 12px var(--mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font: 600 13px var(--sans);
   color: var(--text-2);
 }
 
@@ -2340,7 +2383,7 @@ dialog.export.wide {
   border-radius: 999px;
   background: var(--shared);
   color: #fff;
-  font: 600 11px/18px var(--mono);
+  font: 600 11px/18px var(--sans);
   text-align: center;
 }
 
@@ -2370,7 +2413,11 @@ dialog.export.wide {
 }
 .cat-months tr td.cell {
   cursor: pointer;
-  background: color-mix(in srgb, var(--shared) calc(var(--heat, 0%) * 0.32), var(--panel));
+  background: var(--heat, transparent);
+  box-shadow: inset 0 0 0 1px var(--panel);
+}
+.cat-months tr td.cell.deep {
+  color: var(--heat-ink);
 }
 .cat-months tr td.cell:hover {
   box-shadow: inset 0 0 0 1px var(--muted);
@@ -2403,4 +2450,16 @@ dialog.export.wide {
 }
 .cat-months tbody tr.on th {
   font-weight: 600;
+}
+
+/* A category's dot: its colour, always beside its name. */
+.cat-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  margin-right: 7px;
+  vertical-align: -0.02em;
+  background: var(--cat-other);
+  flex: none;
 }

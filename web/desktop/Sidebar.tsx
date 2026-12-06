@@ -67,7 +67,7 @@ export default function Sidebar({
         <span className="logo" aria-hidden="true">
           S
         </span>
-        SPLIT
+        Split
       </div>
 
       <nav className="nav-group" aria-label="Views">

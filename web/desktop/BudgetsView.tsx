@@ -7,6 +7,7 @@ import { budgetRows, monthOf, monthRange, shiftMonth, suggestBudget, type Budget
 import { type Txn } from "./types";
 import Lede, { Fig } from "./Lede";
 import { categoryLabel, dayLabel, money, moneyRound, monthName } from "./format";
+import CatDot from "./CatDot";
 
 export default function BudgetsView({
   txns,
@@ -223,6 +224,7 @@ function Row({
     <tr className={overBy > 0 ? "over" : ""}>
       <td>
         <button className="row-button" onClick={onOpen}>
+          <CatDot category={r.category} />
           {categoryLabel(r.category)}
         </button>
       </td>

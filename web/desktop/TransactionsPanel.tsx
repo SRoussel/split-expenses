@@ -4,6 +4,7 @@
 import { useMemo, useRef, useState } from "react";
 import { type Kind, type Txn } from "./types";
 import { categoryLabel, dayLabel, money, personLabel } from "./format";
+import CatDot from "./CatDot";
 
 type SortKey = "date" | "merchant" | "amount";
 export type Change = { id: string; category: string; kind: Kind; share: number | null };
@@ -339,6 +340,7 @@ export default function TransactionsPanel({
                       aria-label={`${categoryLabel(t.category)}: change how ${t.merchant} on ${dayLabel(t.date)} is filed`}
                       onClick={() => setActive(t.id)}
                     >
+                      <CatDot category={t.category} />
                       {categoryLabel(t.category)}
                     </button>
                   ) : (

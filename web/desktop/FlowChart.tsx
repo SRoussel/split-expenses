@@ -1,10 +1,12 @@
 // Where the money went, as a flow: money in on the left splits into shared, personal and kept,
 // and shared and personal split into categories on the right. Band widths are amounts. Hover
-// for the numbers; click a category to look at just that one.
+// for the numbers; click a category to look at just that one. Bands into a category take its
+// colour; money in is a neutral grey.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Txn } from "./types";
 import { categoryLabel, money, moneyRound, percent } from "./format";
+import { categoryColor } from "./CatDot";
 
 const TOP_CATEGORIES = 9; // the rest fold into "Everything else"
 const NODE_W = 10;
@@ -206,7 +208,8 @@ export default function FlowChart({
         {links.map((l) => (
           <path
             key={l.id}
-            className={`flow ${l.mid}${lit(l) ? "" : " faded"}`}
+            className={`flow ${right.includes(l.to) ? l.mid : `into ${l.mid}`}${lit(l) ? "" : " faded"}`}
+            style={right.includes(l.to) ? { fill: categoryColor(l.to.category ?? "") } : undefined}
             d={band(l)}
             onMouseMove={(e) =>
               tip(
@@ -255,7 +258,15 @@ export default function FlowChart({
                 width={isLeft ? 140 + NODE_W + 4 : isRight ? 230 : NODE_W + 8}
                 height={MIN_SLOT}
               />
-              <rect className={`bar ${n.mid ?? ""}`} x={colX(n)} y={n.y} width={NODE_W} height={n.h} rx={2} />
+              <rect
+                className={`bar ${n.mid ?? ""}`}
+                style={isRight ? { fill: categoryColor(n.category ?? "") } : undefined}
+                x={colX(n)}
+                y={n.y}
+                width={NODE_W}
+                height={n.h}
+                rx={2}
+              />
               {(isLeft || isRight) && (
                 <text x={lx} y={n.y + n.h / 2} dy="0.32em" textAnchor={isLeft ? "end" : "start"}>
                   <tspan className="flow-label">{n.label}</tspan>
